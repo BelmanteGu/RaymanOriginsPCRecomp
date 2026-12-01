@@ -92,12 +92,14 @@ int dxb_enabled(void) {
      * no cure on a 144 Hz panel (60 does not divide 144: frames alternate 14 and 21 ms), so DXVK's frame limiter
      * paces the frames to USF_FPS (default 60; 0 = uncapped), presenting without waiting for the vblank (on Wayland
      * the compositor still shows whole frames). USF_NOVSYNC: uncapped (tests); USF_VSYNC=1: FIFO vsync as well. */
-    static char cfg[256];
+    static char cfg[320];
     int fps = 0;                       /* Rayman: game_pace() paces (60/120 live from the settings), not DXVK */
     /* cachedWriteOnlyBuffers: the dynamic buffers in cached system memory, not video memory mapped over PCIe. The
      * bridge copies the game's vertices into them at each draw (3 MB a frame in a race), and those writes ran at
      * about 1 GB/s into video memory (13% of the game thread); the GPU reading 3 MB a frame from RAM costs nothing. */
-    snprintf(cfg, sizeof cfg, "d3d9.cachedWriteOnlyBuffers = True; d3d9.presentInterval = %d; d3d9.maxFrameRate = %d",
+    /* floatEmulation: D3D9's 0 * inf = 0 (off by default in DXVK 1.9, on in 3.x): the map's paths and curved
+     * platforms divide by a segment's length, and a zero length made NaN vertices (left out on Android) */
+    snprintf(cfg, sizeof cfg, "d3d9.floatEmulation = True; d3d9.cachedWriteOnlyBuffers = True; d3d9.presentInterval = %d; d3d9.maxFrameRate = %d",
              getenv("USF_VSYNC") && !getenv("USF_NOVSYNC") ? 1 : 0, fps > 0 ? fps : 0);
     {   /* Show FPS (the launcher's Options): DXVK's own counter, the frames actually presented (with frameskip on,
          * the picture's rate, not the game's steps); larger on a phone's screen */

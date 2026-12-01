@@ -639,3 +639,20 @@ The full account, with every measurement, switch and file: [ANDROID-PERFORMANCE.
   an import or restore, so it cannot write over the new save. The replaced save is kept as `.bak`.
 - Checked on the Galaxy Tab S6 Lite with a 100% save made on Windows: the slot showed 246/246 and 10/10 and the world
   map opened unlocked; the export came out byte for byte the same; restore swapped both ways.
+
+## 2026-11-30 — The world map's paths and curved platforms missing on Android: D3D9 float emulation
+
+- **Symptom** (Galaxy A32, Mali-G52, ARM's driver): on the world map only the newest path segment was drawn (the dashed
+  red lines over the bridges and between the levels were missing, and the thorny branches); in levels Rayman stood on
+  platforms that were not there.
+- **Reproduced on the PC**: the PC build with the Android DXVK (dxvk-mobile 1.9.2 built for the host, the A32's
+  save copied into a scratch `USF_DATA`, `USF_INPUT` to the map) lost the same pieces; PC DXVK 3.1.1 drew them.
+  Ruled out on the way, one by one: UBYTE4 as UNORM + rescale (USCALED as is: same), the lean and centroid patches,
+  the framebuffer cache and fragment-only barriers, A4R4G4B4 → B4G4R4A4, the vertex constants as a storage buffer.
+- **Cause**: the curves' vertex shaders (`mova a0` + `c[a0+n]`, a Bézier per segment) divide by a segment's length
+  (`rcp`) and multiply; a zero length gives `inf × 0`. D3D9 hardware gives 0, IEEE gives NaN, and NaN vertices drop
+  the triangle. DXVK 3.x emulates D3D9 there (`mul_legacy_f32` in the SPIR-V); DXVK 1.9 has it **off by default**
+  (`FloatEmulationByDefault = false`).
+- **Fix**: `d3d9.floatEmulation = True` in the dxvk.conf the bridge writes (all platforms). A32 map 60 fps, same as
+  before; the picture matches the PC's.
+- `gpu_driver.c` logs whether the GPU takes BGRA8 vertex attributes (D3DCOLOR) at start.

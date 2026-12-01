@@ -106,6 +106,10 @@ static void enable_bcn(PFN_vkGetInstanceProcAddr gipa) {
         VkFormatProperties fp;
         fmt(pd, VK_FORMAT_BC1_RGBA_UNORM_BLOCK, &fp);
         int had = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+        VkFormatProperties vf;                              /* D3DCOLOR vertex colours are BGRA (D3D9 -> DXVK) */
+        fmt(pd, VK_FORMAT_B8G8R8A8_UNORM, &vf);
+        fprintf(stderr, "usf: gpu %s: BGRA8 vertex attributes %s\n", p.deviceName,
+                (vf.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) ? "supported" : "NOT supported");
         fprintf(stderr, "usf: gpu %s, driver %u.%u: BC %s, BCeNabler %s\n", p.deviceName, major, minor, had ? "yes" : "no",
                 t == ADRENOTOOLS_BCN_PATCH ? "can patch" : t == ADRENOTOOLS_BCN_BLOB ? "not needed" : "not for this driver");
         if (!had && t == ADRENOTOOLS_BCN_PATCH) {
