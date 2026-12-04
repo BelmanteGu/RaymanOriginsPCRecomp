@@ -67,6 +67,22 @@ reads it as if it were the original archive.
 
 Step by step and how it works: [docs/LIGHT_COPY.md](docs/LIGHT_COPY.md).
 
+## Saves in the Station-Z cloud (Android)
+
+From 1.3.1 the Android build carries Station-Z's cloud-save library (`android/java/br/com/stationz/cloud`, copied from
+the Station-Z SDK's `sdk/android/stationz-cloud`; no Gradle, the build compiles it with the rest of `android/java`).
+
+- **What goes up:** the game's three save files, `Savegame_0` to `Savegame_2`, from
+  `Android/data/io.github.belmantegu.raymanpc/files/data/drive_c/Users/player/Documents/My Games/Rayman Origins/Savegame`
+  (`SAVE_DIR` and `SAVE_PATHS` in `android/AndroidManifest.xml`). The `.bak` files a PC import leaves stay out. The game
+  has no achievements.
+- **Before playing:** Play opens Station-Z's gate (`StationCloudGate`) first; when another device played since, it asks
+  which save to use, then the game opens (`LauncherActivity`, `REQ_CLOUD`).
+- **After playing:** the save is handed to Station-Z when the game leaves the screen (`StationCloudInit`, created in
+  the game's own `:game` process too, `android:multiprocess`) and again when the launcher comes back from the game,
+  since the game's process ends at once there.
+- Without Station-Z installed, signed out or without a plan, the game runs as before and nothing is sent.
+
 ## Playing on the PC (Linux)
 
 ```sh

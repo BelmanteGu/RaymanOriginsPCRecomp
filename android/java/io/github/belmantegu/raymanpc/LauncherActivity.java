@@ -35,7 +35,11 @@ import java.util.List;
  * into the app's folder); with a game: PLAY and CHANGE GAME FILES. Touch or a pad (up/down, A/Enter, B/Back).
  */
 public class LauncherActivity extends Activity {
-    private static final int REQ_FOLDER = 1, REQ_ZIP = 2, REQ_DRIVER = 3, REQ_SAVE_EXPORT = 4, REQ_SAVE_IMPORT = 5;
+    private static final int REQ_FOLDER = 1, REQ_ZIP = 2, REQ_DRIVER = 3, REQ_SAVE_EXPORT = 4, REQ_SAVE_IMPORT = 5,
+            REQ_CLOUD = 6;                                     /* the Station-Z cloud gate before the game */
+    private Intent pendingGame;                                /* the game, opened once the gate answers */
+    private boolean launching;                                 /* the game is being opened */
+    private boolean gameOpened;                                /* the game took the screen: hand the save over on return */
 
     private MenuStyle st;
     private LinearLayout menu;
@@ -73,10 +77,25 @@ public class LauncherActivity extends Activity {
         hideBars();
     }
 
+    /* the launcher leaves the screen because the game opened (not the gate, not a file picker) */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (launching) { launching = false; gameOpened = true; }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         hideBars();
+        /* back from the game (its menu's "back to launcher", or Quit): the game's process is ended at once there
+         * (GameActivity.toLauncher), which can cut short the hand-over the library starts in it; this process stays,
+         * so the save goes to Station-Z from here too (StationCloud.sync skips it when nothing changed) */
+        if (gameOpened) {
+            gameOpened = false;
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> br.com.stationz.cloud.StationCloud.sync(app)).start();
+        }
         /* development over adb: am start -n .../.LauncherActivity --es game /sdcard/RaymanOrigins [--ez play true] */
         Intent in = getIntent();
         String g = in != null ? in.getStringExtra("game") : null;
@@ -368,6 +387,12 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_CLOUD) {                                /* the gate answered (the cloud's save applied or not) */
+            Intent g = pendingGame;
+            pendingGame = null;
+            if (g != null) { launching = true; startActivity(g); }
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         if (req == REQ_FOLDER && game != null) {
             String path = treeToPath(data.getData());
@@ -498,7 +523,17 @@ public class LauncherActivity extends Activity {
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra("game", gameDir());
         i.putExtra("data", dataDir().getPath());
-        startActivity(i);
+        /* Station-Z cloud saves: the gate asks the cloud first (which save to use, when another device played since),
+         * before the game reads Savegame_N; the game opens when it returns (onActivityResult: REQ_CLOUD). Without
+         * Station-Z, signed out or without a plan it returns at once. */
+        pendingGame = i;
+        try {
+            startActivityForResult(br.com.stationz.cloud.StationCloudGate.intent(this), REQ_CLOUD);
+        } catch (RuntimeException e) {
+            pendingGame = null;
+            launching = true;
+            startActivity(i);
+        }
     }
 
     /* ---- small things ---- */
