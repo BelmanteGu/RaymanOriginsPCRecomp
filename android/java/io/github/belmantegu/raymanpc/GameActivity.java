@@ -81,7 +81,8 @@ public class GameActivity extends SDLActivity {
     }
 
     private void toLauncher() {
-        startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra("fromGame", true));                      /* (not sent back here while this process ends) */
         finishAndRemoveTask();
         android.os.Process.killProcess(android.os.Process.myPid());   /* the game's own process: nothing to keep */
     }

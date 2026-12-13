@@ -55,6 +55,13 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        /* back from another app (the icon, the launcher's task): the game still running (":game", paused) comes back to
+         * the front instead of this title screen; an online game stops while it is behind, and the others wait */
+        if (!getIntent().getBooleanExtra("fromGame", false) && getIntent().getStringExtra("game") == null && gameAlive()) {
+            startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            finish();
+            return;
+        }
         st = new MenuStyle(this);
         {   /* first start: a resolution for this phone's GPU (GpuTier; Options change it) */
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -89,6 +96,10 @@ public class LauncherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideBars();
+        if (!getIntent().getBooleanExtra("fromGame", false) && getIntent().getStringExtra("game") == null && !launching && gameAlive()) {
+            startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            return;                                       /* the running game, back in front (see onCreate) */
+        }
         /* back from the game (its menu's "back to launcher", or Quit): the game's process is ended at once there
          * (GameActivity.toLauncher), which can cut short the hand-over the library starts in it; this process stays,
          * so the save goes to Station-Z from here too (StationCloud.sync skips it when nothing changed) */
@@ -314,6 +325,13 @@ public class LauncherActivity extends Activity {
         return game.text("File") + " " + (k + 1) + (d != null ? ": " + saveSummary(d) : "");
     }
     private String saveSummary(byte[] d) { return SaveTransfer.summary(d, game.text("Teeth")); }
+
+    private boolean gameAlive() {
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
+        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) if (p.processName.equals(getPackageName() + ":game")) return true;
+        return false;
+    }
 
     /** the game's process (":game"), if it is still alive: ended before its save is replaced, so it cannot write the
      *  old progress back over the new one */
