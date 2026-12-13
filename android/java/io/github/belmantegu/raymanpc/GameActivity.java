@@ -19,6 +19,7 @@ import java.io.File;
  */
 public class GameActivity extends SDLActivity {
     private GameMenu menu;
+    private android.net.wifi.WifiManager.WifiLock lowLatency;   /* online: the Wi-Fi without its power saving */
 
     static native void nativeSetFrozen(boolean on);
     static native void nativeReloadSettings();
@@ -73,6 +74,12 @@ public class GameActivity extends SDLActivity {
         nativeSetFrozen(false);
     }
 
+    @Override
+    protected void onDestroy() {
+        if (lowLatency != null && lowLatency.isHeld()) lowLatency.release();
+        super.onDestroy();
+    }
+
     private void toLauncher() {
         startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
         finishAndRemoveTask();
@@ -91,6 +98,14 @@ public class GameActivity extends SDLActivity {
                 int i = kv.indexOf('=');
                 if (i > 0) try { android.system.Os.setenv(kv.substring(0, i), kv.substring(i + 1), true); } catch (Exception ignored) {}
             }
+        /* online: the inputs go 60 times a second; the Wi-Fi's power saving held them (a phone's radio sleeps between
+         * packets): its low-latency mode for the session (Android 10+; on while the game is in front) */
+        if (env != null) try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            lowLatency = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "rayman-online");
+            lowLatency.setReferenceCounted(false);
+            lowLatency.acquire();
+        } catch (Exception ignored) { lowLatency = null; }
         super.onCreate(b);
         /* Android 13+: tell the system's game manager a game is being played (vendor game modes, e.g. MIUI's, read it) */
         if (android.os.Build.VERSION.SDK_INT >= 33) {
