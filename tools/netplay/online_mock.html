@@ -1,0 +1,226 @@
+<!doctype html>
+<!-- Mock-up of the online co-op flow, over the game, in the launcher's look (the game's Options panels, planks and
+     font02; tools/netplay/online_mock.py fills the __NAMES__ from the user's copy; the filled file stays in private/).
+     Keys: arrows move, Enter / Space choose, Esc back (in the game: F2 opens it). The mouse clicks too.
+     The strip at the bottom (not part of the design) jumps between the steps and plays the other players. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rayman Origins — online (mock-up)</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none}
+#stage{position:absolute;left:0;top:0;width:2340px;height:1080px;transform-origin:0 0;background:#000;overflow:hidden}
+#stage img,#stage canvas{position:absolute;pointer-events:none}
+.bg{position:absolute;inset:0;width:2340px;height:1080px}
+.screen{position:absolute;inset:0}
+.hit{position:absolute;cursor:pointer}
+.pop{animation:pop .22s ease-out}
+@keyframes pop{0%{transform:scale(.92)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+.blink{animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.45}}
+.join{animation:join .5s ease-out}
+@keyframes join{0%{opacity:0;transform:translateX(-40px)}100%{opacity:1;transform:none}}
+#steps{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;padding:6px;background:rgba(0,0,0,.75);
+  font:13px system-ui,sans-serif;color:#ccc;z-index:9}
+#steps button{background:#3a0b04;color:#f8d8b8;border:1px solid #7a2a10;border-radius:4px;padding:4px 9px;cursor:pointer;font:inherit}
+#steps button.on{background:#a01800;color:#fff}
+#steps span{align-self:center;opacity:.7;margin:0 6px}
+</style></head><body>
+<div id="stage">
+  <img id="bg" class="bg" src="__BG__">
+  <div id="ui" class="screen"></div>
+</div>
+<div id="steps"></div>
+<script>
+const FONT=__FONT__, TEX=__TEX__, GEO=__GEO__;
+const atlas=new Image(); atlas.src="__FONTPNG__";
+const stage=document.getElementById('stage'), ui=document.getElementById('ui');
+function fit(){const W=innerWidth,H=innerHeight-34;const s=Math.min(W/2340,H/1080);
+  stage.style.transform=`translate(${(W-2340*s)/2}px,${(H-1080*s)/2}px) scale(${s})`;}
+addEventListener('resize',fit);fit();
+
+/* ---- the game's font (font02.fnt), tinted, with the game's dark drop shadow (as in the launcher) ---- */
+const ORANGE='#f89018', WHITE='#f8f8f8', SHADOW='#200000', YELLOW='#ffd040', CREAM='#f8ece0', DIM='#e8d8c0';
+function text(str,scale,color,cx,cy,parent=ui,shadow=SHADOW,align='c'){
+  const ch=[...str].map(c=>FONT.chars[c.codePointAt(0)]||FONT.chars[63]);
+  const w=ch.reduce((s,g)=>s+g[6],0)*scale, pad=12, sh=Math.max(2,scale*7);
+  const W=Math.ceil(w+pad*2+sh), H=Math.ceil(FONT.line*scale+pad*2+sh);
+  const m=document.createElement('canvas');m.width=W;m.height=H;const mx=m.getContext('2d');
+  let x=pad;for(const g of ch){mx.drawImage(atlas,g[0],g[1],g[2],g[3],x+g[4]*scale,pad+g[5]*scale,g[2]*scale,g[3]*scale);x+=g[6]*scale;}
+  const tint=col=>{const t=document.createElement('canvas');t.width=W;t.height=H;const tx=t.getContext('2d');tx.drawImage(m,0,0);tx.globalCompositeOperation='source-in';tx.fillStyle=col;tx.fillRect(0,0,W,H);return t;};
+  const c=document.createElement('canvas');c.width=W;c.height=H;const cx2=c.getContext('2d');
+  if(shadow)cx2.drawImage(tint(shadow),sh*.55,sh);cx2.drawImage(tint(color),0,0);
+  c.style.left=(align==='l'?cx-pad:cx-pad-w/2)+'px';c.style.top=(cy-pad-57*scale)+'px';
+  parent.appendChild(c);return c;
+}
+function img(src,box,parent=ui){const i=document.createElement('img');i.src=src;Object.assign(i.style,{left:box[0]+'px',top:box[1]+'px',width:box[2]+'px',height:box[3]+'px'});parent.appendChild(i);return i;}
+function hit(x0,y0,x1,y1,fn,parent=ui){const d=document.createElement('div');d.className='hit';Object.assign(d.style,{left:x0+'px',top:y0+'px',width:(x1-x0)+'px',height:(y1-y0)+'px'});d.onpointerdown=e=>{e.preventDefault();fn();};parent.appendChild(d);}
+function dim(a){const o=document.createElement('div');Object.assign(o.style,{position:'absolute',inset:0,background:`rgba(0,0,0,${a})`});ui.appendChild(o);}
+/* a plank (the Accept / Cancel picture) with a yellow outline in its own shape when it is the one chosen */
+function plank(label,cx,cy,w,h,on,fn,scale=0.5,col){
+  if(on){const r=document.createElement('div'),m=`url(${TEX.settingsbackbut})`;
+    Object.assign(r.style,{position:'absolute',left:cx-w/2-14+'px',top:cy-h/2-12+'px',width:w+28+'px',height:h+24+'px',background:YELLOW,
+      webkitMaskImage:m,maskImage:m,webkitMaskSize:'100% 100%',maskSize:'100% 100%'});ui.appendChild(r);}
+  img(TEX.settingsbackbut,[cx-w/2,cy-h/2,w,h]);
+  text(label,on?scale*1.08:scale,col||(on?WHITE:ORANGE),cx,cy);
+  if(fn)hit(cx-w/2,cy-h/2,cx+w/2,cy+h/2,fn);}
+
+/* ---- what the mock-up plays: this PC, the rooms on the network, who joins ---- */
+const ME='BELMANTE';                                   /* the device's name (gethostname / the phone's name) */
+const CHARS=['Rayman','Globox','Teensy','Teensy'];
+const FRIENDS=['NOTEBOOK-DA-ANA','GALAXY-S23','PC-DO-LUCAS'];
+let ROOMS=[];                                          /* [{host, n}] heard on the network */
+let players=[ME];                                      /* the room's list, host first */
+let joinedAs=null;                                     /* the client's view: the room it is in */
+let ipText='', status='', screen='main', sel=0, countdown=0, inGame=false;
+
+/* ---- the screens ---- */
+function draw(pop){ui.innerHTML='';
+  document.getElementById('bg').style.filter=inGame&&screen==='none'?'none':'brightness(.42)';
+  ({main,host,browse,ip,joined,starting,session,none:banner})[screen](pop);
+  drawSteps();}
+
+/* 1. F2 in the game: Online */
+function main(){
+  text('Online',0.95,WHITE,1170,215);
+  text('Seu nome: '+ME,0.46,CREAM,1170,312);
+  text('Até 4 jogadores, cada um com o seu jogo',0.34,DIM,1170,372,ui,0);
+  const items=[['Criar sala',()=>go('host')],['Entrar numa sala',()=>go('browse')],['Voltar ao jogo',()=>go('none')]];
+  items.forEach(([l,fn],i)=>plank(l,1170,520+i*150,820,118,i===sel,()=>{sel=i;fn();},0.56));
+  text('F2 abre e fecha este menu',0.3,DIM,1170,1000,ui,0);
+}
+
+/* the room (host and client): the game's Options panels (head, the values' panel), one row per player: its number
+   on a player tab, its device's name in a field (yours lit), its character */
+function roomPanel(title,isHost){
+  const G=GEO;
+  img(TEX.settingscontrolsbg1,G.head);
+  text(title,0.6,WHITE,920,222);
+  img(TEX.settingscontrolsbg3,G.panel);
+  for(let i=0;i<4;i++){const y=G.ry[i],p=players[i],me=!!p&&(isHost?i===0:p===ME);
+    img(p?TEX.settingsplayerbutsel:TEX.settingsplayerbut,p?G.tabsel[i]:G.tab[i]);
+    text(String(i+1),0.5,p?WHITE:'#5a1408',534,y,ui,p?SHADOW:0);
+    img(me?TEX.settingscontrolbutsel:TEX.settingscontrolbut,me?G.fieldsel[i]:G.field[i]);
+    if(p){const t=text(p+(i===0?' (host)':'')+(me&&i?' (você)':''),0.38,me?WHITE:CREAM,640,y,ui,SHADOW,'l');if(i===players.length-1&&i>0)t.classList.add('join');
+      text(CHARS[i],0.36,'#5a1408',1290,y,ui,0);}
+    else{const t=text(isHost&&i===players.length?'esperando...':'vaga livre',0.34,'#7a2a10',640,y,ui,0,'l');if(isHost&&i===players.length)t.classList.add('blink');}}
+}
+function sidePanel(){img(TEX.settingssoundbg,GEO.side);}
+/* 2. host: my room */
+function host(){
+  roomPanel('Sua sala',true);
+  /* right: how the others come in */
+  sidePanel();
+  text('Como entrar',0.5,WHITE,1740,372);
+  text('Mesma rede: a sala aparece',0.3,CREAM,1740,440,ui,0);
+  text('sozinha em Entrar numa sala',0.3,CREAM,1740,478,ui,0);
+  text('Internet ou VPN, pelo IP:',0.3,CREAM,1740,530,ui,0);
+  text('192.168.0.10',0.46,YELLOW,1740,586);
+  const can=players.length>=2;
+  plank('Começar',920,940,540,104,sel===0,()=>{sel=0;start();},0.56,can?undefined:'#a08070');
+  plank('Fechar sala',1740,940,480,104,sel===1,()=>{sel=1;players=[ME];go('main');},0.5);
+  text(can?players.length+' jogadores: quando quiser, Começar':'Esperando alguém entrar...',0.34,can?YELLOW:CREAM,920,1030,ui,can?SHADOW:0);
+}
+/* 3. client: the rooms on the network */
+function browse(){
+  text('Entrar numa sala',0.8,WHITE,1170,180);
+  const list=ROOMS.map(r=>['Sala de '+r.host+'   ('+r.n+'/4)',()=>{joinRoom(r);}]);
+  list.push(['Digitar IP',()=>{ipText='';go('ip');}],['Voltar',()=>go('main')]);
+  if(!ROOMS.length)text('Procurando salas na sua rede...',0.4,CREAM,1170,300,ui,0).classList.add('blink');
+  const step=Math.min(128,640/list.length);
+  list.forEach(([l,fn],i)=>plank(l,1170,(ROOMS.length?310:420)+i*step,i<ROOMS.length?1180:760,Math.min(112,step-14),i===sel,()=>{sel=i;fn();},i<ROOMS.length?0.48:0.44));
+  if(status)text(status,0.4,YELLOW,1170,1010);
+}
+/* 4. client: an address by hand (internet, VPN) */
+function ip(){
+  text('IP do host',0.8,WHITE,1170,230);
+  img(TEX.settingscontrolbutsel,GEO.ipfield);
+  text((ipText||'')+(Math.floor(performance.now()/500)%2?'_':' '),0.6,WHITE,1170,398,ui,'#503808');
+  text('Digite com o teclado (ex.: 192.168.0.10 ou 100.64.0.7)',0.32,DIM,1170,500,ui,0);
+  plank('Entrar',930,680,460,104,sel===0,()=>{sel=0;if(!ipText){status='Digite o IP';draw();return;}joinRoom({host:'AMIGO',n:1,ip:ipText});},0.54);
+  plank('Voltar',1410,680,460,104,sel===1,()=>{sel=1;go('browse');},0.5);
+  if(status)text(status,0.4,YELLOW,1170,830);
+}
+/* 5. client: in someone's room */
+function joined(){
+  roomPanel('Sala de '+joinedAs.host,false);
+  sidePanel();
+  text('Você entrou!',0.5,WHITE,1740,390);
+  text('Esperando o host',0.36,CREAM,1740,470,ui,0).classList.add('blink');
+  text('começar a partida',0.36,CREAM,1740,515,ui,0);
+  plank('Sair da sala',1740,940,480,104,true,()=>{players=[ME];joinedAs=null;go('browse');},0.5);
+}
+/* 6. everyone: starting (the game starts again, together, already online) */
+function starting(){
+  text(countdown>0?String(countdown):'Já!',1.6,WHITE,1170,470).classList.add('pop');
+  text('Todos os jogos começam juntos',0.46,CREAM,1170,640,ui,0);
+  text('(a tela pisca: o jogo reinicia já na partida online)',0.32,DIM,1170,700,ui,0);
+}
+/* 7. in the game: who plays, at the top, for the first seconds; F2 in a session */
+function banner(){
+  if(!inGame)return;
+  const o=document.createElement('div');Object.assign(o.style,{position:'absolute',left:0,right:0,top:0,height:'92px',background:'linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0))'});ui.appendChild(o);
+  text('Online',0.42,YELLOW,120,52,ui,SHADOW,'l');
+  players.forEach((p,i)=>text((i+1)+'  '+p,0.38,WHITE,360+i*470,52,ui,SHADOW,'l'));
+}
+function session(){
+  roomPanel('Partida online',true);
+  sidePanel();
+  text('Conexão',0.5,WHITE,1740,390);
+  text('Atraso: 3 quadros',0.34,CREAM,1740,465,ui,0);
+  text('Boa',0.46,'#a8f070',1740,540);
+  plank('Voltar ao jogo',920,940,540,104,sel===0,()=>{sel=0;go('none');},0.5);
+  plank('Sair da partida',1740,940,480,104,sel===1,()=>{sel=1;inGame=false;players=[ME];go('main');},0.5);
+}
+
+/* ---- what happens ---- */
+function go(s){screen=s;sel=0;status='';draw(true);}
+function joinRoom(r){joinedAs=r;players=[r.host,...FRIENDS.slice(0,Math.max(0,r.n-1)),ME].slice(0,4);go('joined');
+  setTimeout(()=>{if(screen==='joined'){start();}},6000);}         /* (the mock-up: the host starts after a while) */
+function start(){if(players.length<2){status='';draw();return;}
+  screen='starting';countdown=3;draw();
+  const t=setInterval(()=>{countdown--;draw();if(countdown<0){clearInterval(t);inGame=true;screen='none';draw();}},800);}
+
+/* ---- the others (in the mock-up): rooms appear on the network, friends join the host's room ---- */
+setInterval(()=>{
+  if(screen==='browse'&&ROOMS.length<2){ROOMS.push(ROOMS.length?{host:'PC-DO-LUCAS',n:2}:{host:'NOTEBOOK-DA-ANA',n:1});draw();}
+  if(screen==='host'&&players.length<4&&Math.random()<.45){players.push(FRIENDS[players.length-1]);draw();}
+},1800);
+setInterval(()=>{if(screen==='ip')draw();},500);
+
+/* ---- keys (in the game: the keyboard and pad 1's d-pad, A, B) ---- */
+function rowsOf(){return {main:3,host:2,browse:ROOMS.length+2,ip:2,joined:1,session:2}[screen]||0;}
+function enter(){ui.querySelectorAll('.hit').length;   /* the chosen row's action: replay its click */
+  const n=rowsOf();if(!n)return;const hits=[...ui.querySelectorAll('.hit')];const h=hits[screen==='host'||screen==='session'?sel:sel];if(h)h.onpointerdown(new Event('x'));}
+addEventListener('keydown',e=>{const k=e.key;
+  if(k==='F2'){e.preventDefault();if(screen==='none')go(inGame?'session':'main');else if(screen==='main'||screen==='session')go('none');return;}
+  if(screen==='ip'&&(k.length===1&&/[0-9a-zA-Z.:-]/.test(k))){ipText+=k;status='';draw();return;}
+  if(screen==='ip'&&k==='Backspace'){ipText=ipText.slice(0,-1);draw();return;}
+  const n=rowsOf();
+  if(k==='ArrowDown'||k==='ArrowRight'){if(n){sel=(sel+1)%n;draw();}}
+  else if(k==='ArrowUp'||k==='ArrowLeft'){if(n){sel=(sel+n-1)%n;draw();}}
+  else if(k==='Enter'||k===' ')enter();
+  else if(k==='Escape'){({main:()=>go('none'),host:()=>{players=[ME];go('main');},browse:()=>go('main'),ip:()=>go('browse'),
+    joined:()=>{players=[ME];go('browse');},session:()=>go('none')})[screen]?.();}});
+
+/* ---- review strip (not the design) ---- */
+const STEPS=[['none','Jogo (F2)'],['main','1 Online'],['host','2 Criar sala'],['browse','3 Salas na rede'],['ip','4 Digitar IP'],['joined','5 Na sala'],['starting','6 Começando'],['session','7 F2 na partida']];
+function drawSteps(){const s=document.getElementById('steps');s.innerHTML='<span>Fluxo:</span>';
+  for(const [id,l] of STEPS){const b=document.createElement('button');b.textContent=l;b.className=screen===id?'on':'';
+    b.onclick=()=>{if(id==='joined'&&!joinedAs){joinRoom({host:'NOTEBOOK-DA-ANA',n:2});return;}
+      if(id==='starting'){if(players.length<2)players=[ME,FRIENDS[0]];start();return;}
+      if(id==='session'){inGame=true;if(players.length<2)players=[ME,FRIENDS[0]];}
+      if(id==='host'){players=[ME];}
+      if(id==='browse'){ROOMS=[];}
+      go(id);};s.appendChild(b);}
+  const t=document.createElement('span');t.textContent='Teclas: setas, Enter, Esc, F2';s.appendChild(t);}
+
+/* (review aid) #main #host #browse #ip #joined #starting #game #session: open on that step, with example players */
+function first(){const h=location.hash.slice(1)||'main';
+  if(h==='host')players=[ME,FRIENDS[0],FRIENDS[1]];
+  if(h==='browse')ROOMS=[{host:'NOTEBOOK-DA-ANA',n:1},{host:'PC-DO-LUCAS',n:2}];
+  if(h==='ip')ipText='192.168.0.10';
+  if(h==='joined'){joinedAs={host:'NOTEBOOK-DA-ANA',n:2};players=['NOTEBOOK-DA-ANA','GALAXY-S23',ME];screen='joined';draw();return;}
+  if(h==='starting'){players=[ME,FRIENDS[0]];screen='starting';countdown=3;draw();return;}
+  if(h==='game'||h==='session'){inGame=true;players=[ME,FRIENDS[0],FRIENDS[1]];}
+  go(h==='game'?'none':h);}
+atlas.onload=first;if(atlas.complete)first();
+</script></body></html>
