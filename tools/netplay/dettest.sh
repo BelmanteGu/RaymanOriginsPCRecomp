@@ -15,9 +15,9 @@ while [ $f -lt $N ]; do
   f=$((f+360))
 done
 for r in a b; do
-  env USF_HEADLESS=1 RAYMAN_FPS=0 USF_VCLOCK=1 USF_INPUT="$IN" USF_STATEHASH=$PWD/$D/$r.hash USF_SHOT="$N" \
+  rm -rf $D/$r; mkdir -p $D/$r/data                 # own, empty data folder: never the player's saves, same start
+  env USF_DATA=$PWD/$D/$r/data USF_HEADLESS=1 RAYMAN_FPS=0 USF_VCLOCK=1 USF_INPUT="$IN" USF_STATEHASH=$PWD/$D/$r.hash USF_SHOT="$N" \
       USF_SHOT_DIR=$PWD/$D/$r "$@" timeout $((N / 30 + 120)) private/build/rayman > $D/$r.log 2>&1 &
-  mkdir -p $D/$r
 done
 wait
 .venv/bin/python -I tools/netplay/statediff.py $D/a.hash $D/b.hash
