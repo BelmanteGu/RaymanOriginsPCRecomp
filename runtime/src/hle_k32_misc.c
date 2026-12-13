@@ -307,8 +307,11 @@ uint32_t k32_CompareStringW(CPU *c, uint32_t a) {
 }
 uint32_t k32_lstrcmpW(CPU *c, uint32_t a) { (void)c; return (uint32_t)wcmp(ARG(0), -1, ARG(1), -1, 0); }
 
-/* ---- time ---- */
+/* ---- time (USF_VCLOCK: the virtual clock of netplay.c, the same on every PC of an online game) ---- */
+int net_vclock(void);
+uint64_t net_vtime100ns(void);
 static uint64_t filetime_now(void) {
+    if (net_vclock()) return 132000000000000000ull + net_vtime100ns();   /* a fixed date (2019) + the game's time */
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     return (uint64_t)ts.tv_sec * 10000000ull + (uint64_t)ts.tv_nsec / 100ull + 116444736000000000ull;
@@ -316,6 +319,7 @@ static uint64_t filetime_now(void) {
 uint32_t k32_GetSystemTimeAsFileTime(CPU *c, uint32_t a) { (void)c; W64(ARG(0), filetime_now()); return 0; }
 uint32_t k32_GetTickCount(CPU *c, uint32_t a) {
     (void)c; (void)a;
+    if (net_vclock()) return (uint32_t)(net_vtime100ns() / 10000ull);
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint32_t)(ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
@@ -326,6 +330,7 @@ uint32_t x_timeEndPeriod(CPU *c, uint32_t a) { (void)c; (void)a; return 0; }
 uint32_t k32_QueryPerformanceFrequency(CPU *c, uint32_t a) { (void)c; W64(ARG(0), 10000000ull); return 1; }
 uint32_t k32_QueryPerformanceCounter(CPU *c, uint32_t a) {
     (void)c;
+    if (net_vclock()) { W64(ARG(0), net_vtime100ns()); return 1; }
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     W64(ARG(0), (uint64_t)ts.tv_sec * 10000000ull + (uint64_t)ts.tv_nsec / 100ull);
