@@ -16,6 +16,7 @@
 #include "hle.h"
 
 int thread_wait(void *obj, uint32_t ms);
+void net_block_begin(void), net_block_end(void);   /* online: a waiting thread is not working (netplay.c) */
 
 /* ---- critical sections ---- */
 #define CS_BUCKETS 4096
@@ -51,7 +52,12 @@ uint32_t k32_InitializeCriticalSection(CPU *c, uint32_t a) {
 }
 uint32_t k32_InitializeCriticalSectionAndSpinCount(CPU *c, uint32_t a) { k32_InitializeCriticalSection(c, a); return 1; }
 uint32_t k32_DeleteCriticalSection(CPU *c, uint32_t a) { (void)c; (void)a; return 0; }
-uint32_t k32_EnterCriticalSection(CPU *c, uint32_t a) { (void)c; pthread_mutex_lock(cs_get(ARG(0))); return 0; }
+uint32_t k32_EnterCriticalSection(CPU *c, uint32_t a) {
+    (void)c;
+    pthread_mutex_t *m = cs_get(ARG(0));
+    if (pthread_mutex_trylock(m)) { net_block_begin(); pthread_mutex_lock(m); net_block_end(); }
+    return 0;
+}
 uint32_t k32_LeaveCriticalSection(CPU *c, uint32_t a) { (void)c; pthread_mutex_unlock(cs_get(ARG(0))); return 0; }
 uint32_t k32_TryEnterCriticalSection(CPU *c, uint32_t a) { (void)c; return pthread_mutex_trylock(cs_get(ARG(0))) == 0; }
 
@@ -161,7 +167,14 @@ static void deadline(struct timespec *ts, uint32_t ms) {
 }
 
 /* Returns WAIT_OBJECT_0 + i, or WAIT_TIMEOUT (0x102). Threads are waited for one at a time. */
+static uint32_t wait_many_(uint32_t n, uint32_t handles_addr, int all, uint32_t ms);
 static uint32_t wait_many(uint32_t n, uint32_t handles_addr, int all, uint32_t ms) {
+    if (ms) net_block_begin();
+    uint32_t r = wait_many_(n, handles_addr, all, ms);
+    if (ms) net_block_end();
+    return r;
+}
+static uint32_t wait_many_(uint32_t n, uint32_t handles_addr, int all, uint32_t ms) {
     for (uint32_t i = 0; i < n; i++) {
         uint32_t h = R32(handles_addr + 4u * i);
         void *t = handle_get(h, H_THREAD);

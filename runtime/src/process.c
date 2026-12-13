@@ -117,7 +117,10 @@ static void *thread_main(void *p) {
     pthread_mutex_lock(&t->m);
     while (t->suspended) pthread_cond_wait(&t->cv, &t->m);
     pthread_mutex_unlock(&t->m);
+    void net_worker_start(void), net_worker_end(void);
+    net_worker_start();                    /* online: counted while it works (netplay.c) */
     uint32_t r = guest_call(t->c, t->start, CONV_STDCALL, 1, t->param);
+    net_worker_end();
     pthread_mutex_lock(&t->m);
     t->exit_code = r;
     t->done = 1;

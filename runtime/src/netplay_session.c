@@ -59,8 +59,8 @@ typedef struct { uint32_t frame; uint32_t zero; uint64_t hash; } HashMsg;
 typedef struct { uint64_t us; uint32_t from, zero; } PingMsg;   /* sent back as it is (M_PONG): the round trip */
 
 /* ---- how the session goes (logged every 120 frames): the waits, the round trip, how early inputs come ---- */
-static double st_wait_sum, st_wait_max, st_rtt_sum, st_rtt_max;
-static uint32_t st_frames, st_stalled, st_rtts;
+static double st_wait_sum, st_wait_max, st_rtt_sum, st_rtt_max, st_bar_sum, st_bar_max;
+static uint32_t st_frames, st_stalled, st_rtts, st_bar_timeouts;
 static int st_lead_min = 1 << 30;
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000ull + (uint64_t)t.tv_nsec / 1000ull; }
 
@@ -621,16 +621,36 @@ void net_frame(void) {
         if (w > 60.0) { end_session("nothing from a player for 60 s"); return; }   /* (a phone in its menu, a call) */
     }
     pump(0);                                                    /* what else has come (hashes) */
+    /* the barrier: the next frame begins once the game's other threads all wait (a level's loading ends before the
+     * same frame everywhere). 20 s at most: a thread that never waits must not hold the game for ever */
+    {
+        int net_busy_workers(void);
+        struct timespec b0, b1;
+        clock_gettime(CLOCK_MONOTONIC, &b0);
+        double bw = 0;
+        static int bar_on = -1;
+        if (bar_on < 0) bar_on = !getenv("USF_NETBARRIER") || atoi(getenv("USF_NETBARRIER"));
+        while (bar_on && net_busy_workers() > 0) {
+            struct timespec z = {0, 200000};
+            nanosleep(&z, NULL);
+            clock_gettime(CLOCK_MONOTONIC, &b1);
+            bw = (double)(b1.tv_sec - b0.tv_sec) * 1e3 + (b1.tv_nsec - b0.tv_nsec) / 1e6;
+            if (bw > 20000.0) { st_bar_timeouts++; break; }    /* (a slow phone loading a level: seconds) */
+            if (bw > 50.0 && ((int)bw % 100) < 1) pump(0), udp_send_all();   /* keep the others fed meanwhile */
+        }
+        st_bar_sum += bw;
+        if (bw > st_bar_max) st_bar_max = bw;
+    }
     clock_gettime(CLOCK_MONOTONIC, &t);
     double waited = (double)(t.tv_sec - t0.tv_sec) * 1e3 + (t.tv_nsec - t0.tv_nsec) / 1e6;
     st_wait_sum += waited; st_frames++;
     if (waited > st_wait_max) st_wait_max = waited;
     if (waited > 1.0) st_stalled++;
     if (st_frames >= 120) {
-        fprintf(stderr, "net: frame %u: waited %.1f ms/frame (max %.0f), %u of %u frames waited; round trip %.0f ms (max %.0f); inputs %d frames early at least (delay %d)\n",
+        fprintf(stderr, "net: frame %u: waited %.1f ms/frame (max %.0f), %u of %u frames waited; round trip %.0f ms (max %.0f); inputs %d frames early at least (delay %d); threads' barrier %.1f ms/frame (max %.0f, %u timeouts)\n",
                 f, st_wait_sum / st_frames, st_wait_max, st_stalled, st_frames, st_rtts ? st_rtt_sum / st_rtts : -1.0, st_rtt_max,
-                st_lead_min == 1 << 30 ? -1 : st_lead_min, delay);
-        st_wait_sum = st_wait_max = st_rtt_sum = st_rtt_max = 0; st_frames = st_stalled = st_rtts = 0; st_lead_min = 1 << 30;
+                st_lead_min == 1 << 30 ? -1 : st_lead_min, delay, st_bar_sum / st_frames, st_bar_max, st_bar_timeouts);
+        st_wait_sum = st_wait_max = st_rtt_sum = st_rtt_max = st_bar_sum = st_bar_max = 0; st_frames = st_stalled = st_rtts = st_bar_timeouts = 0; st_lead_min = 1 << 30;
     }
 }
 

@@ -184,6 +184,11 @@ uint32_t k32_CreateFileW(CPU *c, uint32_t a) { return create_file(c, a, 1); }
 static File *fget(uint32_t h) { return handle_get(h, H_FILE); }
 
 uint32_t k32_ReadFile(CPU *c, uint32_t a) {
+    {   /* USF_TEST_SLOW_READ_US=<us> (tests): each read that much slower, as on a phone's slow storage */
+        static int slow = -1;
+        if (slow < 0) slow = getenv("USF_TEST_SLOW_READ_US") ? atoi(getenv("USF_TEST_SLOW_READ_US")) : 0;
+        if (slow > 0) usleep((useconds_t)slow);
+    }
     File *f = fget(ARG(0));
     if (!f) { set_last_error(c, 6); return 0; }
     uint32_t ov = ARG(4);

@@ -17,11 +17,11 @@ C=""; f=4300
 while [ $f -lt 5200 ]; do C="$C$f-$((f+8)):A;"; f=$((f+90)); done
 while [ $f -lt $N ]; do C="$C$f-$((f+200)):R;$((f+60))-$((f+90)):A;$((f+120))-$((f+150)):A;$((f+250))-$((f+300)):L;"; f=$((f+330)); done
 SHOTS="$(seq 4000 500 $N | tr '\n' ',')"
-common="USF_HEADLESS=1 RAYMAN_FPS=0 USF_STOPFRAME=$N USF_SHOT=$SHOTS"
+common="USF_HEADLESS=1 RAYMAN_FPS=0 USF_STOPFRAME=$N USF_SHOT=$SHOTS ${BOTH_ENV:-}"   # BOTH_ENV / CLIENT_ENV: more for both / the client
 env $common USF_DATA=$PWD/$D/host/data USF_NET=host:$PORT USF_NET_PLAYERS=2 USF_INPUT="$H" \
     USF_STATEHASH=$PWD/$D/host.hash USF_SHOT_DIR=$PWD/$D/host timeout $((N / 8 + 180)) private/build/rayman > $D/host.log 2>&1 &
 sleep 1
-env $common USF_DATA=$PWD/$D/client/data USF_NET=join:127.0.0.1:$PORT USF_INPUT="$C" \
+env $common ${CLIENT_ENV:-} USF_DATA=$PWD/$D/client/data USF_NET=join:127.0.0.1:$PORT USF_INPUT="$C" \
     USF_STATEHASH=$PWD/$D/client.hash USF_SHOT_DIR=$PWD/$D/client timeout $((N / 8 + 180)) private/build/rayman > $D/client.log 2>&1 &
 wait
 grep -h "^net:\|Vulkan device:" $D/host.log | head -20; echo ---; grep -h "^net:\|Vulkan device:" $D/client.log | head -20
