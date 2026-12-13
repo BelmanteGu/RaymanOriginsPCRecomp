@@ -680,7 +680,7 @@ The full account, with every measurement, switch and file: [ANDROID-PERFORMANCE.
   `map=world/2_musicworld/level/mu_boss/bossbird.isc` starts in that level; it writes a fresh profile, so use a scratch
   `USF_DATA`), and `kill -USR1 <pid>` prints every XAudio2 voice (`hle_xaudio2.c`).
 
-## 2026-12-13 — Performance from the other ports (1.3.2)
+## 2026-12-13 — Performance from the other ports (1.5)
 
 - `runtime/src/android_perf.c` (USFIV): the main thread, the presenting thread and the draw-call thread on the fast
   cores when there are 2 (Helio G80: 2 x A75 + 6 x A55; in USF4 that took a fight from 14-17 to 32-35 fps), every game
