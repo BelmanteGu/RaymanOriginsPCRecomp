@@ -28,8 +28,10 @@
 
 typedef struct { int fd; char path[1024]; Lite *lite; uint64_t pos; } File;   /* lite: the compressed archive (lite_read.c) */
 
+char g_drive_dir[1100];                         /* online, a client: the host's saves (netplay_session.c) */
 static void user_root(char *out, size_t n) {
-    snprintf(out, n, "%s/drive_c", g_data_dir);
+    if (g_drive_dir[0]) snprintf(out, n, "%s", g_drive_dir);
+    else snprintf(out, n, "%s/drive_c", g_data_dir);
 }
 
 static void mkdirs(const char *path) {

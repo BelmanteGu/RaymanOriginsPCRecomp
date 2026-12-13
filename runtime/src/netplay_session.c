@@ -6,7 +6,8 @@
  *    default 2) and USF_NET_DELAY (input delay in frames, 1-30, default 3).
  *  - Before the game starts, the clients connect to the host (TCP, no Nagle; star: the host relays). The host decides:
  *    each client gets its player slot (host = pad 0, clients = pads 1..3), the frame rate, and the host's saves and
- *    registry, written to <data>/netplay, so a client's own saves are never touched. Everyone gets the 16:9 picture
+ *    registry, written to <data>/netplay; the client's drive_c (its saves) is that folder's for the session, so its
+ *    own saves are never touched (its settings, GPU driver and the rest stay its own). Everyone gets the 16:9 picture
  *    (what the camera shows must be the same) and the virtual clock (netplay.c).
  *  - Every frame F (at Present): the local pad (keyboard, pad 0, touch, USF_INPUT) becomes this player's input for
  *    frame F + delay and is sent; then the game waits until it has every player's input for frame F. XInputGetState
@@ -14,7 +15,7 @@
  *    hle_dinput.c), nor does losing the focus.
  *  - Every 60 frames each player sends a hash of the game's .data without heap pointers and the known noise (particle
  *    random numbers, timers): a difference is logged as a possible desync.
- *  - A player that leaves (or 15 s with nothing) ends the session: each game goes on alone with its local pad.
+ *  - A player that leaves (or 60 s with nothing) ends the session: each game goes on alone with its local pad.
  * What it does not do (yet): join after the start, repair a desync, NAT traversal (internet: open/forward the port).
  * Known: a level's loading (threads) can end one frame apart on two PCs (lists at 0xA8AB1C / 0xA8AB2C, written by
  * 0x7F2400..0x7F3050); in the tests the camera then starts a little apart and converges, the players stay the same.
@@ -274,7 +275,8 @@ static int client_setup(const char *addr, int port) {
     if (w.magic != NET_MAGIC || w.slot < 1 || w.slot >= MAXP || w.players > MAXP) { close(fd); return -1; }
     me = (int)w.slot; nplayers = (int)w.players; delay = (int)w.delay;
     fds[0] = fd;
-    snprintf(g_data_dir, sizeof g_data_dir, "%s", dir);
+    extern char g_drive_dir[1100];
+    snprintf(g_drive_dir, sizeof g_drive_dir, "%s/drive_c", dir);
     w.fps[sizeof w.fps - 1] = 0;
     session_env(w.fps);
     return 0;
@@ -455,7 +457,7 @@ void net_frame(void) {
         clock_gettime(CLOCK_MONOTONIC, &t);
         double w = (double)(t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9;
         if (w > 2.0 && !warned) { fprintf(stderr, "net: waiting for the other players (frame %u)\n", f); warned = 1; }
-        if (w > 15.0) { end_session("nothing from a player for 15 s"); return; }
+        if (w > 60.0) { end_session("nothing from a player for 60 s"); return; }   /* (a phone in its menu, a call) */
     }
     pump(0);                                                    /* what else has come (hashes) */
 }

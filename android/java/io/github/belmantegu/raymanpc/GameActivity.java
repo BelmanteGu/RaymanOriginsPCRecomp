@@ -83,6 +83,14 @@ public class GameActivity extends SDLActivity {
      * pulled down) is ended in the native side (gpu_boost.c); here only what the system is told. */
     @Override
     protected void onCreate(android.os.Bundle b) {
+        /* Online (the launcher's rooms, NetLobby): the session for the native side (netplay_session.c), set before
+         * SDL starts the game */
+        String[] env = getIntent().getStringArrayExtra("netenv");
+        if (env != null)
+            for (String kv : env) {
+                int i = kv.indexOf('=');
+                if (i > 0) try { android.system.Os.setenv(kv.substring(0, i), kv.substring(i + 1), true); } catch (Exception ignored) {}
+            }
         super.onCreate(b);
         /* Android 13+: tell the system's game manager a game is being played (vendor game modes, e.g. MIUI's, read it) */
         if (android.os.Build.VERSION.SDK_INT >= 33) {

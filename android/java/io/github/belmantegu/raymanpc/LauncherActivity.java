@@ -69,6 +69,7 @@ public class LauncherActivity extends Activity {
                     public void play() { LauncherActivity.this.play(); }
                     public void quit() { finishAndRemoveTask(); }
                     public File dataDir() { return LauncherActivity.this.dataDir(); }
+                    public void playOnline(String[] env) { LauncherActivity.this.playOnline(env); }
                 });
             } catch (Exception e) { g = null; }
         }
@@ -511,6 +512,23 @@ public class LauncherActivity extends Activity {
                 then.run();
             });
         }).start();
+    }
+
+    /* Online (OnlineMenu): the game opens already in the session; the cloud gate is left out (in a session the host's
+     * saves are the ones played, and the client's own are not touched) */
+    void playOnline(String[] env) {
+        Runnable go = () -> {
+            boolean inApp = gameDir().startsWith(getExternalFilesDir(null).getPath());
+            if (!inApp && !storageAllowed()) return;
+            Intent i = new Intent(this, GameActivity.class);
+            i.putExtra("game", gameDir());
+            i.putExtra("data", dataDir().getPath());
+            i.putExtra("netenv", env);
+            launching = true;
+            startActivity(i);
+        };
+        if (game != null && !Packer.isLight(gameDir())) { makeLight(go); return; }
+        go.run();
     }
 
     void play() {

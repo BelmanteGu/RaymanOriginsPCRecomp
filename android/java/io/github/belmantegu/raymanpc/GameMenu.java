@@ -37,6 +37,8 @@ final class GameMenu extends View {
         default void closeMenu() {}
         default void editLayout() {}
         default void toLauncher() {}
+        /* Online: open the game already in the session (env lines for the native side, NetLobby) */
+        default void playOnline(String[] env) {}
     }
 
     private static final int ORANGE = 0xFFF89018, WHITE = 0xFFF8F8F8, SHADOW = 0xFF200000, FIELD = 0xFFF8ECE0, FOCUS = 0xFFFFD040;
@@ -45,12 +47,13 @@ final class GameMenu extends View {
     private final boolean inGame;                         /* the Options screen over the game: no title, no menu */
     private final long t0 = SystemClock.uptimeMillis();
     private MediaPlayer music;
-    private int screen;                                   /* 0 title, 1 menu, 2 settings */
+    private int screen;                                   /* 0 title, 1 menu, 2 settings, 3 online (OnlineMenu) */
+    private OnlineMenu online;
     private int sel, f;
     private String status = "";
     private String busy;                                  /* a long job (the light copy): shown, and input waits */
 
-    private static final String[] HOME = {"Play", "Options", "Game files", "Quit Game"};
+    private static final String[] HOME = {"Play", "Online", "Options", "Game files", "Quit Game"};
     private static final String[] SIZES = {"Off", "S", "M", "L"};
     static final String[] LANGS = {"English", "Français", "Deutsch", "Español", "Italiano", "Português", "Polski", "Русский",
         "Nederlands", "Čeština", "Magyar", "Japanese"};                 /* the game's 12 (hle_advapi.c maps them) */
@@ -93,6 +96,15 @@ final class GameMenu extends View {
         for (String s : new String[] {"res", "frameskip", "fsr", "mode", "music", "sfx", "accept", "cancel"}) focus.add(s);
         if (inGame) focus.add("launcher");
         loadSettings();
+        if (!inGame) {
+            OnlineText.add();
+            online = new OnlineMenu(art, new OnlineMenu.Ui() {
+                public void hit(float x0, float y0, float x1, float y1, Runnable r) { GameMenu.this.hit(x0, y0, x1, y1, r); }
+                public String t(String s) { return GameMenu.this.t(s); }
+                public void back() { online.leave(); screen = 1; }
+                public android.content.Context context() { return getContext(); }
+            }, env -> post(() -> host.playOnline(env)));
+        }
     }
 
     /* ---- language: the port's own texts follow the language chosen here (fr de es it nl pt pl ru; else English) ---- */
@@ -228,7 +240,7 @@ final class GameMenu extends View {
         c.scale(scale, scale);
         hitBox.clear(); hitDo.clear();
         long ms = SystemClock.uptimeMillis() - t0;
-        if (screen == 0) drawTitle(c, ms); else if (screen == 1) drawHome(c, ms); else drawOpts(c);
+        if (screen == 0) drawTitle(c, ms); else if (screen == 1) drawHome(c, ms); else if (screen == 3) online.draw(c); else drawOpts(c);
         art.image(c, "settingsbackbut", art.box("brand"));                         /* "Projeto Belmante" */
         art.image(c, art.canal, 78, 968, 68, 68);
         art.text(c, "Projeto Belmante", 0.44f, WHITE, 335, 1003, SHADOW);
@@ -286,13 +298,14 @@ final class GameMenu extends View {
             float h = a < 0.5f ? 80 : 48;
             if (fade > 0.5f) hit(700, y - h, 1700, y + h, () -> { if (item == sel) choose(); else sel = item; });
         }
-        art.text(c, "Port 1.5 - 1.0.32504", 0.41f, WHITE, 2010, 974, SHADOW);
+        art.text(c, "Port 1.5 online - 1.0.32504", 0.41f, WHITE, 2010, 974, SHADOW);
         if (!status.isEmpty()) art.text(c, t(status), 0.42f, ORANGE, 1170, 1020, SHADOW);
     }
     private void choose() {
         switch (HOME[sel]) {
             case "Play": host.play(); break;
             case "Options": screen = 2; f = 0; break;
+            case "Online": if (online != null) { online.leave(); screen = 3; } break;
             case "Game files": host.pickFolder(); break;
             default: host.quit(); break;
         }
@@ -481,6 +494,7 @@ final class GameMenu extends View {
             invalidate();
             return true;
         }
+        if (screen == 3) { online.key(k); invalidate(); return true; }
         if (screen == 0) { if (k.equals("ok")) titleGo(); else if (k.equals("back")) host.quit(); }
         else if (screen == 1) {
             if (k.equals("down") && sel < HOME.length - 1) sel++;

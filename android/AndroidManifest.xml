@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- the launcher downloads the Turnip Vulkan driver from GitHub when the player asks (GpuDrivers.java) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- online co-op (NetLobby.java): the rooms on the local network are found by UDP broadcast, which some phones
+         drop unless a multicast lock is held -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Station-Z cloud saves (library br.com.stationz.cloud, android/java/br/com/stationz/cloud): Android 11+ only
          lets the game see Station-Z's provider when it is named here. -->
