@@ -102,6 +102,32 @@ uint32_t x_RegCloseKey(CPU *c, uint32_t a) { (void)c; (void)a; return 0; }
 static RegVal *find_val(uint32_t hkey, uint32_t wname, int create);
 int screen_size(uint32_t *w, uint32_t *h);
 int port_setting(const char *key, int def);
+/* Screen mode (port_settings screen=, or USF_SCREEN=stretch|16:9|wide): 0 the game's 16:9 stretched over the screen (the
+ * default), 1 16:9 with bars at the sides, 2 ultrawide (Hor+, experimental). UbiArt's gameplay reads the screen's shape
+ * (the back buffer, the window's client size): wider than 16:9, the end of Big Mama's fight never came (the camera
+ * never pushed the players on) and some pictures went wrong. In modes 0 and 1 the game is told a 16:9 window and draws
+ * 16:9; the window (the phone's screen) keeps its own shape and the picture is enlarged to it. */
+int usf_screen_mode(void);
+int usf_screen_mode(void) {
+    static int m = -1;
+    if (m < 0) {
+        const char *e = getenv("USF_SCREEN");
+        if (!e) m = port_setting("screen", 0);
+        else if (!strcmp(e, "wide")) m = 2;
+        else if (!strcmp(e, "16:9") || !strcmp(e, "169")) m = 1;
+        else if (!strcmp(e, "stretch")) m = 0;
+        else m = atoi(e);
+        if (m < 0 || m > 2) m = 0;
+    }
+    return m;
+}
+/* the width the game is told for a w x h screen: 16:9 of its height when the screen is wider (modes 0 and 1) */
+int usf_game_w(int w, int h);
+int usf_game_w(int w, int h) {
+    if (usf_screen_mode() == 2 || h <= 0 || (int64_t)w * 9 <= (int64_t)h * 16) return w;
+    return (int)((int64_t)h * 16 / 9) & ~7;
+}
+int usf_win_w, usf_win_h;                                  /* the window's own size, when the game is told 16:9 */
 static int video_setting(uint32_t hkey, uint32_t wname, uint32_t type_out, uint32_t data, uint32_t size_io) {
     char vn[64];
     w2utf8(wname, vn, sizeof vn);
@@ -113,13 +139,18 @@ static int video_setting(uint32_t hkey, uint32_t wname, uint32_t type_out, uint3
 #endif
     const char *r = getenv("RAYMAN_RES");
     if (r) sscanf(r, "%dx%d", &w, &h);
-    else if (strcasecmp(vn, "FullScreen")) {                       /* a size chosen in the game's Options wins */
+    else if (strcasecmp(vn, "FullScreen") && !getenv("USF_ARGS")) {                       /* a size chosen in the game's Options wins */
         RegVal *v = find_val(hkey, wname, 0);
         if (v) return 0;
     }
-    char text[16];
+    char text[120];
+    usf_win_w = w; usf_win_h = h;
+    w = usf_game_w(w, h);
     if (!strcasecmp(vn, "ScreenWidth") || !strcasecmp(vn, "ScreenHeight")) {
-        snprintf(text, sizeof text, "%d", !strcasecmp(vn, "ScreenWidth") ? w : h);
+        /* WinMain builds the engine's arguments as "width=%s;height=%s;..." from these values and ignores its own
+         * command line: USF_ARGS (development, e.g. map=world/2_musicworld/level/mu_boss/bossbird.isc) rides on width */
+        const char *args = !strcasecmp(vn, "ScreenWidth") ? getenv("USF_ARGS") : NULL;
+        snprintf(text, sizeof text, "%d%s%s", !strcasecmp(vn, "ScreenWidth") ? w : h, args ? ";" : "", args ? args : "");
         uint32_t need = 2u * ((uint32_t)strlen(text) + 1);
         if (type_out) W32(type_out, 1);                            /* REG_SZ */
         if (data && size_io && R32(size_io) >= need) utf8_to_w(text, data, need / 2);

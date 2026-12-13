@@ -61,6 +61,8 @@ final class MenuText {
         m.put("Run", new String[] {"Courir", "Rennen", "Correr", "Corsa", "Rennen", "Correr", "Bieg", "Бег"});
         m.put("Vibration", new String[] {"Vibration", "Vibration", "Vibración", "Vibrazione", "Trilling", "Vibração", "Wibracje", "Вибрация"});
         m.put("Pad hides", new String[] {"Manette cache", "Pad verbirgt", "Mando oculta", "Pad nasconde", "Pad verbergt", "Controle oculta", "Pad ukrywa", "Пад скрывает"});
+        m.put("Screen", new String[] {"Écran", "Bildschirm", "Pantalla", "Schermo", "Scherm", "Tela", "Ekran", "Экран"});
+        m.put("Stretched", new String[] {"Étiré", "Gestreckt", "Estirada", "Allungato", "Uitgerekt", "Esticada", "Rozciągnięty", "Растянуто"});
         m.put("Show FPS", new String[] {"Afficher FPS", "FPS zeigen", "Mostrar FPS", "Mostra FPS", "FPS tonen", "Mostrar FPS", "Pokaż FPS", "Показ. FPS"});
         m.put("RESET", new String[] {"RÉINIT.", "ZURÜCKS.", "RESTABLECER", "RIPRISTINA", "RESET", "REDEFINIR", "RESETUJ", "СБРОС"});
         m.put("Floating", new String[] {"Flottant", "Schwebend", "Flotante", "Mobile", "Zwevend", "Flutuante", "Pływająca", "Плавающий"});

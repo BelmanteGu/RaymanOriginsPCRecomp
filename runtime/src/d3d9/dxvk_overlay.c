@@ -56,6 +56,8 @@ void dxb_overlay_init(void *lib) {
     if (!ovl_fn) return;
     int port_setting(const char *key, int def);
     const char *e = getenv("USF_FSR");
+    int usf_screen_mode(void);                         /* 16:9 with bars at the sides (dxvk_mobile_pillarbox.patch) */
+    if (usf_screen_mode() == 1 && !getenv("DXVK_PILLARBOX")) setenv("DXVK_PILLARBOX", "1.7778", 1);
     setenv("DXVK_FSR", (e ? *e == '1' : port_setting("fsr", 0)) ? "1" : "0", 1);   /* off unless checked: see GameMenu */
 #ifdef __ANDROID__
     /* the compositor enlarges the picture (the touch layer keeps the controls sharp): the swap chain's buffers at the
@@ -72,6 +74,8 @@ void dxb_overlay_init(void *lib) {
             h = sh < (uint32_t)lines ? (int)sh : lines;
             w = (int)((uint64_t)sw * (uint32_t)h / sh) & ~7;
         }
+        int usf_game_w(int w, int h), usf_screen_mode(void);
+        if (usf_screen_mode() == 0) w = usf_game_w(w, h);     /* stretched: the 16:9 picture, enlarged to the screen */
         if (w > 0 && h > 0 && (!sh || (uint32_t)h < sh)) {
             char g[32];
             snprintf(g, sizeof g, "%dx%d", w, h);

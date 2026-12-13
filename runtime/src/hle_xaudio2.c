@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -175,6 +176,31 @@ static void mix_voice(Voice *v, float *out, int frames) {
 }
 
 static CPU *engine_cpu;
+
+/* Analysis: SIGUSR1 (kill -USR1 <pid>) prints every voice once, from the engine thread: is a sound the game waits
+ * for still queued, stopped with buffers, or never ending? */
+static volatile sig_atomic_t dump_wanted;
+static void on_usr1(int sig) { (void)sig; dump_wanted = 1; }
+static void dump_voices(void) {
+    pthread_mutex_lock(&mu);
+    fprintf(stderr, "usf: xaudio2 voices:\n");
+    for (int i = 0; i < MAXV; i++) {
+        Voice *v = &voices[i];
+        if (!v->used) continue;
+        if (v->kind) { fprintf(stderr, "  #%d %s volume %.2f\n", i, v->kind == 1 ? "submix" : "master", v->volume); continue; }
+        fprintf(stderr, "  #%d src %s cb %08x %uch %uHz ratio %.3f vol %.2f send %d queued %d pos %.0f played %llu",
+                i, v->running ? "RUN " : "stop", v->callback, v->ch, v->rate, v->ratio, v->volume, v->send, v->qn, v->pos,
+                (unsigned long long)v->played);
+        if (v->qn) {
+            XBuf *b = &v->q[v->qhead];
+            fprintf(stderr, " | head %u bytes (%u frames) flags %x play %u+%u loop %u+%u x%u (done %u) ctx %08x",
+                    b->bytes, frames_of(v, b->bytes), b->flags, b->play_begin, b->play_len, b->loop_begin, b->loop_len,
+                    b->loop_count, v->loops_done, b->ctx);
+        }
+        fputc('\n', stderr);
+    }
+    pthread_mutex_unlock(&mu);
+}
 CPU *cpu_guest_thread_context(uint32_t stack);
 
 static void *engine_main(void *arg) {
@@ -218,6 +244,7 @@ static void *engine_main(void *arg) {
                         nv, nrun, nq, (unsigned long long)played, engine_cb);
             }
         }
+        if (dump_wanted) { dump_wanted = 0; dump_voices(); }
         if (stream) SDL_PutAudioStreamData(stream, out, (int)sizeof out);
         /* pace: one pass per 10 ms of real time, a little ahead of the device */
         next += (double)PASS / RATE;
@@ -237,6 +264,7 @@ static void engine_start(void) {
     if (stream) SDL_ResumeAudioStreamDevice(stream);
     else fprintf(stderr, "usf: XAudio2: no audio device: %s\n", SDL_GetError());
     engine_cpu = cpu_guest_thread_context(0x100000u);
+    signal(SIGUSR1, on_usr1);
     pthread_create(&engine_th, NULL, engine_main, NULL);
     fprintf(stderr, "usf: XAudio2 engine up (stereo, 48 kHz)\n");
 }

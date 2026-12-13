@@ -71,6 +71,9 @@ const I18N={
  'Stick':['Stick','Stick','Stick','Levetta','Stick','Analógico','Gałka','Стик'],
  'Run':['Courir','Rennen','Correr','Corsa','Rennen','Correr','Bieg','Бег'],
  'Vibration':['Vibration','Vibration','Vibración','Vibrazione','Trilling','Vibração','Wibracje','Вибрация'],
+ 'Screen':['Écran','Bildschirm','Pantalla','Schermo','Scherm','Tela','Ekran','Экран'],
+ 'Stretched':['Étiré','Gestreckt','Estirada','Allungato','Uitgerekt','Esticada','Rozciągnięty','Растянуто'],
+ 'Ultrawide':['Ultra-large','Ultrawide','Ultrapanorámica','Ultrawide','Ultrawide','Ultrawide','Ultraszeroki','Сверхширокий'],
  'Pad hides':['Manette cache','Pad verbirgt','Mando oculta','Pad nasconde','Pad verbergt','Controle oculta','Pad ukrywa','Пад скрывает'],
  'Show FPS':['Afficher FPS','FPS zeigen','Mostrar FPS','Mostra FPS','FPS tonen','Mostrar FPS','Pokaż FPS','Показ. FPS'],
  'RESET':['RÉINIT.','ZURÜCKS.','RESTABLECER','RIPRISTINA','RESET','REDEFINIR','RESETUJ','СБРОС'],
@@ -195,9 +198,9 @@ const opts=document.getElementById('opts');
 const SIZES=['Off','S','M','L'];
 const LANGS=['English','Français','Deutsch','Español','Italiano','Português','Polski','Русский','Nederlands','Čeština','Magyar','Japanese'];   /* the game's 12 (port_settings lang=) */
 const ROWS=[['Defaults',['RESET']],['Language',LANGS],['Opacity',['50 %','75 %','100 %']],['Stick',['Floating','Fixed']],['Run',['Toggle','Hold']],
-  ['Vibration',['On','Off']],['Pad hides',['On','Off']],['Show FPS',['Off','On']],['Game files',['Change']]];
+  ['Vibration',['On','Off']],['Pad hides',['On','Off']],['Show FPS',['Off','On']],['Screen',['Stretched','16:9']],['Game files',['Change']]];
 const RES=['2340 x 1080','1560 x 720','1170 x 540','780 x 360','546 x 252'];
-const DEF={size:2,rows:[0,0,1,0,0,0,0,0,0],res:2,fps120:false,music:1,sfx:1,skip:true};
+const DEF={size:2,rows:[0,0,1,0,0,0,0,0,0,0],res:2,fps120:false,music:1,sfx:1,skip:true};
 /* quality modes: five planks side by side under Display Options (each a resolution; "Custom" when changed by hand) */
 const INGAME=location.hash.includes('ingame');
 const MODES=['Potato','Low','Medium','High','Max'], MODE_LINES=[252,360,540,720,0], MROW=196;
@@ -280,7 +283,7 @@ function drawChoice(){const o=document.createElement('div');Object.assign(o.styl
 function change(d){const on=F[f];
   if(on==='tabs')st.size=(st.size+d+4)%4;
   else if(on.startsWith('row')){const i=+on.slice(3),n=ROWS[i][1].length;
-    if(i===0)Object.assign(st,JSON.parse(JSON.stringify(DEF)));else if(i===8){openFiles();return;}else st.rows[i]=(st.rows[i]+d+n)%n;}
+    if(i===0)Object.assign(st,JSON.parse(JSON.stringify(DEF)));else if(i===9){openFiles();return;}else st.rows[i]=(st.rows[i]+d+n)%n;}
   else if(on==='skip')st.skip=!st.skip;
   else if(on==='mode'){const m=curMode();setMode(((m<0?2:m)+d+5)%5);}
   else if(on==='res')st.res=(st.res+d+RES.length)%RES.length;
@@ -326,12 +329,12 @@ function screenRes(){if(!P)return;const [sw,sh]=P.screen().split('x').map(Number
 function loadSettings(){if(!P)return;const kv={};for(const l of P.settings().split('\n')){const m=l.split('=');if(m.length==2)kv[m[0].trim()]=+m[1];}
   const g=(k,d)=>k in kv?kv[k]:d;
   st.size=g('touch',1)?g('size',1)+1:0;st.rows[1]=g('lang',0);st.rows[2]=g('opacity',1);st.rows[3]=g('stick',0);st.rows[4]=g('runhold',0);
-  st.rows[5]=g('vibration',1)?0:1;st.rows[6]=g('padhides',1)?0:1;st.rows[7]=g('showfps',0);
+  st.rows[5]=g('vibration',1)?0:1;st.rows[6]=g('padhides',1)?0:1;st.rows[7]=g('showfps',0);st.rows[8]=g('screen',0)===1?1:0;
   const lines=g('lines',720);st.res=Math.max(0,RES.findIndex(r=>r.endsWith(' '+lines)));st.music=g('music',10)/10;st.sfx=g('sfx',10)/10;
   saved=JSON.parse(JSON.stringify(st));}
 function saveSettings(){if(!P)return;
   P.save(['touch='+(st.size?1:0),'size='+Math.max(0,st.size-1),'opacity='+st.rows[2],'lang='+st.rows[1],'stick='+st.rows[3],'runhold='+st.rows[4],
-    'vibration='+(st.rows[5]?0:1),'padhides='+(st.rows[6]?0:1),'showfps='+st.rows[7],'lines='+RES[st.res].split(' x ')[1],
+    'vibration='+(st.rows[5]?0:1),'padhides='+(st.rows[6]?0:1),'showfps='+st.rows[7],'screen='+st.rows[8],'lines='+RES[st.res].split(' x ')[1],
     'music='+Math.round(st.music*10),'sfx='+Math.round(st.sfx*10)].join('\n'));}
 window.portEvent=e=>{if(e==='game'){status='';show('home');}else if(e.startsWith('nogame:')){status='';show('title');}};
 

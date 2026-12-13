@@ -149,6 +149,8 @@ void apply_aspect(uint32_t w, uint32_t h) {
     /* narrower than 16:9 (tablets: 5:3, 16:10, 4:3) the pair follows the screen too, so the picture fills it (the sides
      * lose a little: UbiArt fits its camera by height); it was held at 16:9, with bars above and below */
     if (a < 4.0f / 3.0f) a = 4.0f / 3.0f;
+    int usf_screen_mode(void);                                 /* stretched / 16:9 (hle_advapi.c): the back buffer is 16:9 */
+    if (usf_screen_mode() != 2 && (a - 16.0f / 9.0f < 0.02f && 16.0f / 9.0f - a < 0.02f)) a = 16.0f / 9.0f;   /* up to its width's rounding */
     usf_fill_screen = a < 16.0f / 9.0f - 0.002f && !getenv("USF_LETTERBOX");
     if (w && h) { usf_fit_w = w; usf_fit_h = h; }
     if (a > 32.0f / 9.0f) a = 32.0f / 9.0f;

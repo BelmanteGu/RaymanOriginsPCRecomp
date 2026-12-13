@@ -56,7 +56,11 @@ final class GameMenu extends View {
         "Nederlands", "Čeština", "Magyar", "Japanese"};                 /* the game's 12 (hle_advapi.c maps them) */
     private static final String[][] ROWS = {{"Defaults", "RESET"}, {"Language"}, {"Opacity", "50 %", "75 %", "100 %"},
         {"Stick", "Floating", "Fixed"}, {"Run", "Toggle", "Hold"}, {"Vibration", "On", "Off"}, {"Pad hides", "On", "Off"},
-        {"Show FPS", "Off", "On"}, {"Game files", "Change"}};
+        {"Show FPS", "Off", "On"}, {"Screen", "Stretched", "16:9"}, {"Game files", "Change"}};
+    /* Screen (port_settings screen=, hle_advapi.c usf_screen_mode): the game always draws 16:9, stretched over the
+     * screen or with bars at the sides. Ultrawide (screen=2) is left out until it works: wider than 16:9, Big Mama's
+     * fight never ended and some pictures went wrong */
+    private static final int SCREEN_ROW = 8, FILES_ROW = 9;
     private final List<String> res = new ArrayList<>();
     /* quality modes (Display Options): each a resolution (the cost on weak GPUs is per pixel: on the Redmi 10C the title
      * screen runs 60 fps at 252 lines, 36 at 540; smaller textures changed nothing). The resolution can still be
@@ -66,7 +70,7 @@ final class GameMenu extends View {
     private final List<String> focus = new ArrayList<>();
     /* the settings: size 0 off / 1..3 S M L, rows[i] the chosen value of ROWS[i], res, volumes 0..10 */
     private int size = 2, resIdx, music10 = 10, sfx10 = 10, frameskip = 1, fsr = 0;
-    private final int[] rows = new int[9];
+    private final int[] rows = new int[10];
     private int[] savedRows; private int savedSize, savedRes, savedMusic, savedSfx, savedSkip, savedFsr;
 
     GameMenu(Context c, MenuArt art, Host host) { this(c, art, host, false); }
@@ -186,6 +190,7 @@ final class GameMenu extends View {
         rows[1] = Math.max(0, Math.min(LANGS.length - 1, get(kv, "lang", 0)));
         rows[2] = get(kv, "opacity", 1); rows[3] = get(kv, "stick", 0); rows[4] = get(kv, "runhold", 0);
         rows[5] = get(kv, "vibration", 1) != 0 ? 0 : 1; rows[6] = get(kv, "padhides", 1) != 0 ? 0 : 1; rows[7] = get(kv, "showfps", 0);
+        rows[SCREEN_ROW] = get(kv, "screen", 0) == 1 ? 1 : 0;
         String lines = " " + get(kv, "lines", 720);
         resIdx = 0;
         for (int i = 0; i < res.size(); i++) if (res.get(i).endsWith(lines)) resIdx = i;
@@ -200,7 +205,7 @@ final class GameMenu extends View {
         kv.put("touch", size > 0 ? "1" : "0"); kv.put("size", String.valueOf(Math.max(0, size - 1)));
         kv.put("opacity", String.valueOf(rows[2])); kv.put("lang", String.valueOf(rows[1])); kv.put("stick", String.valueOf(rows[3]));
         kv.put("runhold", String.valueOf(rows[4])); kv.put("vibration", rows[5] == 0 ? "1" : "0"); kv.put("padhides", rows[6] == 0 ? "1" : "0");
-        kv.put("showfps", String.valueOf(rows[7])); kv.put("lines", res.get(resIdx).split(" x ")[1]);
+        kv.put("showfps", String.valueOf(rows[7])); kv.put("screen", String.valueOf(rows[SCREEN_ROW])); kv.put("lines", res.get(resIdx).split(" x ")[1]);
         kv.put("music", String.valueOf(music10)); kv.put("sfx", String.valueOf(sfx10)); kv.put("frameskip", String.valueOf(frameskip)); kv.put("fsr", String.valueOf(fsr));
         StringBuilder b = new StringBuilder();
         for (Map.Entry<String, String> e : kv.entrySet()) b.append(e.getKey()).append('=').append(e.getValue()).append('\n');
@@ -293,9 +298,9 @@ final class GameMenu extends View {
         }
     }
 
-    private String rowLabel(int i) { return inGame && i == 8 ? "Button layout" : ROWS[i][0]; }
+    private String rowLabel(int i) { return inGame && i == FILES_ROW ? "Button layout" : ROWS[i][0]; }
     private String rowValue(int i) {
-        if (inGame && i == 8) return "Edit";
+        if (inGame && i == FILES_ROW) return "Edit";
         return i == 1 ? LANGS[rows[1]] : ROWS[i][1 + Math.min(rows[i], ROWS[i].length - 2)];
     }
     private void drawOpts(Canvas c) {
@@ -404,7 +409,7 @@ final class GameMenu extends View {
         art.text(c, t("Mode"), 0.5f, focused ? FOCUS : WHITE, 1509, 452, SHADOW);
         if (m < 0) art.text(c, t("Custom"), 0.32f, FOCUS, 1800, 452, SHADOW);
         if (inGame) {                     /* the mode (a resolution) takes effect when the game starts again */
-            boolean changed = resIdx != savedRes;
+            boolean changed = resIdx != savedRes || rows[SCREEN_ROW] != savedRows[SCREEN_ROW];
             art.text(c, t("Restart the game to apply the mode"), 0.25f, changed ? FOCUS : 0xFFF8D8B8, 1509, 494, changed ? SHADOW : 0);
         }
         float w = 138, h = 150, top = inGame ? 480 : 470;
@@ -425,7 +430,7 @@ final class GameMenu extends View {
         else if (on.startsWith("row")) {
             int i = Integer.parseInt(on.substring(3));
             if (i == 0) { size = 2; java.util.Arrays.fill(rows, 0); rows[2] = 1; resIdx = Math.min(2, res.size() - 1); music10 = sfx10 = 10; frameskip = 1; fsr = 0; }
-            else if (i == 8) { if (inGame) host.editLayout(); else host.pickFolder(); }
+            else if (i == FILES_ROW) { if (inGame) host.editLayout(); else host.pickFolder(); }
             else { int n = i == 1 ? LANGS.length : ROWS[i].length - 1; rows[i] = (rows[i] + d + n) % n; }
         } else if (on.equals("res")) resIdx = (resIdx + d + res.size()) % res.size();
         else if (on.equals("frameskip")) frameskip ^= 1;

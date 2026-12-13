@@ -98,13 +98,18 @@ uint32_t u32_CreateWindowExW(CPU *c, uint32_t a) {
     g_style = ARG(3);
     int w = (int32_t)ARG(6), h = (int32_t)ARG(7);
     if (w > 0 && w < 8000 && h > 0 && h < 8000) { g_w = w; g_h = h; }
+    int win_w = g_w;                         /* the game was told 16:9 (hle_advapi.c usf_screen_mode): the window keeps
+                                              * the screen's shape and the picture is enlarged to it */
+    extern int usf_win_w, usf_win_h;
+    int usf_game_w(int w, int h);
+    if (usf_win_w && usf_win_h == g_h && usf_game_w(usf_win_w, usf_win_h) == g_w) win_w = usf_win_w;
     sdl_init();
     char full[300];
     snprintf(full, sizeof full, "%s (native)", title[0] ? title : "Rayman Origins");
 #ifdef __ANDROID__
-    g_window = SDL_CreateWindow(full, g_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN);   /* immersive */
+    g_window = SDL_CreateWindow(full, win_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN);   /* immersive */
 #else
-    g_window = SDL_CreateWindow(full, g_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    g_window = SDL_CreateWindow(full, win_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
 #endif
     if (!g_window) hle_fatal("SDL_CreateWindow: %s", SDL_GetError());
     fprintf(stderr, "usf: CreateWindowExW class '%s' title '%s' %dx%d style %08x wndproc %08x\n", cls, title, g_w, g_h,
@@ -229,7 +234,7 @@ static void pump(void) {
             post(HWND_MAIN, 0x001Cu, 0, 0); post(HWND_MAIN, 0x0006u, 0, 0); post(HWND_MAIN, 0x0008u, 0, 0);
             break;
         case SDL_EVENT_WINDOW_RESIZED:
-            g_w = e.window.data1; g_h = e.window.data2;
+            { int usf_game_w(int w, int h); g_w = usf_game_w(e.window.data1, e.window.data2); g_h = e.window.data2; }
             post(HWND_MAIN, 0x0005u, 0, (uint32_t)(g_w | g_h << 16));
             break;
         case SDL_EVENT_KEY_DOWN:
@@ -314,7 +319,13 @@ uint32_t u32_EqualRect(CPU *c, uint32_t a) { (void)c; return !memcmp(HOST(ARG(0)
 uint32_t u32_SetWindowPos(CPU *c, uint32_t a) {
     (void)c;
     int w = (int)ARG(4), h = (int)ARG(5);
-    if (g_window && !(ARG(6) & 1u) && w > 0 && h > 0) { g_w = w; g_h = h; SDL_SetWindowSize(g_window, w, h); }
+    if (g_window && !(ARG(6) & 1u) && w > 0 && h > 0) {
+        g_w = w; g_h = h;
+        extern int usf_win_w, usf_win_h;                 /* the game's 16:9 size: the window keeps the screen's shape */
+        int usf_game_w(int w, int h);
+        if (usf_win_w && usf_win_h == h && usf_game_w(usf_win_w, usf_win_h) == w) w = usf_win_w;
+        SDL_SetWindowSize(g_window, w, h);
+    }
     return 1;
 }
 uint32_t u32_GetWindowPlacement(CPU *c, uint32_t a) {
