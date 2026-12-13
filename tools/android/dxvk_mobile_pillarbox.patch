@@ -1,0 +1,28 @@
+Port (Rayman Origins PC, Android): DXVK_PILLARBOX=<aspect> (the runtime sets 1.7778 in its 16:9 screen mode): on a screen
+wider than that the picture is presented centred at that aspect with black bars at the sides (the blitter clears what the
+rectangle leaves out), rotated or not. The game draws 16:9 in every mode but ultrawide (hle_advapi.c usf_screen_mode).
+
+--- a/src/dxvk/dxvk_swapchain_blitter.cpp
++++ b/src/dxvk/dxvk_swapchain_blitter.cpp
+@@ -53,6 +53,21 @@
+     }
+ 
+     bool rotated = m_transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || m_transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
++
++    // Port: DXVK_PILLARBOX=<aspect> (the runtime's 16:9 screen mode): on a wider screen the picture keeps that aspect,
++    // centred, with black bars at the sides (draw() clears what the rectangle leaves out). Rotated, the screen's width
++    // is the image's height.
++    static const float pillarbox = std::getenv("DXVK_PILLARBOX") ? float(std::atof(std::getenv("DXVK_PILLARBOX"))) : 0.0f;
++    if (pillarbox > 0.0f) {
++      uint32_t lw = rotated ? dstRect.extent.height : dstRect.extent.width;
++      uint32_t lh = rotated ? dstRect.extent.width : dstRect.extent.height;
++      if (lh && float(lw) / float(lh) > pillarbox + 0.01f) {
++        uint32_t w = uint32_t(float(lh) * pillarbox + 0.5f) & ~1u, x = (lw - w) / 2;
++        if (rotated) { dstRect.offset.y += int32_t(x); dstRect.extent.height = w; }
++        else         { dstRect.offset.x += int32_t(x); dstRect.extent.width  = w; }
++      }
++    }
++
+     bool sameSize = dstRect.extent == srcRect.extent && !rotated;
+     bool usedResolveImage = false;
+ 

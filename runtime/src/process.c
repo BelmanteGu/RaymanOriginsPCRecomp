@@ -112,6 +112,8 @@ static __thread Thread *self_thread;
 static void *thread_main(void *p) {
     Thread *t = p;
     self_thread = t;
+    void usf_perf_thread(void);
+    usf_perf_thread();                     /* Android: the fast cores, the hint session (android_perf.c) */
     pthread_mutex_lock(&t->m);
     while (t->suspended) pthread_cond_wait(&t->cv, &t->m);
     pthread_mutex_unlock(&t->m);
@@ -481,6 +483,8 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usf: starting %s at %08x (game folder %s)\n", GAME_EXE, g_entry, g_game_dir);
     c->esp -= 4u;
     W32(c->esp, THUNK_BASE - 16u);
+    void usf_perf_thread(void);
+    usf_perf_thread();                     /* the main thread first: it goes on the fast cores (android_perf.c) */
     usf_icall(c, g_entry);
     fprintf(stderr, "usf: entry point returned eax=%08x\n", c->eax);
     return (int)c->eax;

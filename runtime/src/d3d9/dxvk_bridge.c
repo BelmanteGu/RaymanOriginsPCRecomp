@@ -22,6 +22,7 @@
 #include "dxvk_bridge.h"
 #include "usf/x87.h"
 
+extern volatile int32_t usf_draw_tid; int32_t usf_gettid(void);   /* android_perf.c: the thread that draws */
 #define BAD 0x8876086Cu                                 /* D3DERR_INVALIDCALL */
 #define HWND_MAIN 0x00010010u
 extern SDL_Window *g_window;
@@ -463,7 +464,7 @@ static uint32_t dispatch(CPU *c, uint32_t a, int slot) {
     }
     uint32_t bcf = w->type == DXB_DEVICE ? dxe_create(slot, x) : 0;   /* DXT made as RGBA8 (dxvk_bcemu.c) */
     if (w->type == DXB_D3D9 && slot == 10 && dxe_on() && dxe_block(ARG(6)) && !(ARG(4) & 3u)) return 0;   /* DXT: yes */
-    if (w->type == DXB_DEVICE && slot >= 81 && slot <= 84) g_dev.draws++;
+    if (w->type == DXB_DEVICE && slot >= 81 && slot <= 84) { g_dev.draws++; if (!usf_draw_tid) usf_draw_tid = usf_gettid(); }   /* android_perf.c */
     if (w->type == DXB_DEVICE && slot >= 30 && slot <= 35) gpu_epoch++;   /* the GPU may write a texture level */
     if (w->type == DXB_D3D9 && slot == 5 && dsw.idlog) {   /* (analysis) the adapter's GUID */
         uint32_t r5 = (uint32_t)dxb_method(w->nat, 5)(w->nat, x[0], x[1], x[2], 0, 0, 0, 0, 0, 0, 0, 0);

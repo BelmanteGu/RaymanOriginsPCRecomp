@@ -70,15 +70,15 @@ def main():
     b64 = lambda path: base64.b64encode(open(path, "rb").read()).decode()
     geo = {   # measured on the game's Options screen at 2340x1080 (private/launcher_study/cap4)
         "ctrlhead": place("settingscontrolsbg1", (448, 184, 1094, 314)),
-        "ctrllabels": place("settingscontrolsbg2", (444, 334, 658, 798)),
-        "ctrlvalues": place("settingscontrolsbg3", (672, 336, 1092, 798)),
+        "ctrllabels": place("settingscontrolsbg2", (444, 334, 658, 849)),   # one row taller (Screen): +50.75
+        "ctrlvalues": place("settingscontrolsbg3", (672, 336, 1092, 849)),
         "display": place("settingsdisplaybg", (1144, 178, 1882, 404)),
         "sound": place("settingssoundbg", (1140, 428, 1878, 696)),
         "accept": place("settingsbackbut", (1158, 720, 1490, 796)),
         "brand": place("settingsbackbut", (40, 960, 560, 1044)),
         "cancel": place("settingsbackbut", (1544, 722, 1862, 794)),
-        "field": [place("settingscontrolbut", (742, 342 + i * 50.75, 1020, 382 + i * 50.75)) for i in range(9)],
-        "fieldsel": [place("settingscontrolbutsel", (742, 342 + i * 50.75, 1020, 382 + i * 50.75)) for i in range(9)],
+        "field": [place("settingscontrolbut", (742, 342 + i * 50.75, 1020, 382 + i * 50.75)) for i in range(10)],
+        "fieldsel": [place("settingscontrolbutsel", (742, 342 + i * 50.75, 1020, 382 + i * 50.75)) for i in range(10)],
         "tabs": [place("settingsplayerbut", (624 + i * 114, 252, 728 + i * 114, 294)) for i in range(4)],
         "tabsel": [place("settingsplayerbutsel", (624 + i * 114, 252, 728 + i * 114, 294)) for i in range(4)],
         "resfield": place("settingscontrolbutsel", (1396, 258, 1852, 332)),

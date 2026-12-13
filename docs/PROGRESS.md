@@ -656,3 +656,39 @@ The full account, with every measurement, switch and file: [ANDROID-PERFORMANCE.
 - **Fix**: `d3d9.floatEmulation = True` in the dxvk.conf the bridge writes (all platforms). A32 map 60 fps, same as
   before; the picture matches the PC's.
 - `gpu_driver.c` logs whether the GPU takes BGRA8 vertex attributes (D3DCOLOR) at start.
+
+## 2026-12-13 — Big Mama's fight never ended wider than 16:9: the screen modes
+
+![Ultrawide (top) and the game's own 16:9 framing (bottom), the same moment](media/m15-screen-modes.jpg)
+
+- **Symptom** (players' reports, then the A32 and the PC): after Big Mama (Desert of Dijiridoos, `mu_boss/bossbird.isc`)
+  dies and deflates, the camera never pushes the players on; the game runs on at full speed with nothing to do.
+- **Not the lifting**: `tools/difftest` (the differential test of the RE0 port, brought over: each sampled function run
+  natively in 32 bits and as lifted C on the same inputs) found no difference in 3000 random functions (99.5 % of the
+  comparable samples identical, the rest the x87 exception flags `fnstsw` copies) nor in the 750 functions around the
+  boss components (`Ray_BossBirdAIComponent`, `Ray_BossBuboAIComponent`, `Ray_BossMapEndAIComponent`).
+- **Cause**: the screen's shape. With a 16:9 window on the PC the fight ended; only changing the 16/9 pair the camera
+  uses (`USF_ASPECT=16:9`) did not help on the A32: UbiArt's gameplay also reads the back buffer and the window size.
+- **Fix: screen modes** (`port_settings` `screen=`, `USF_SCREEN=stretch|16:9|wide`, `hle_advapi.c usf_screen_mode`):
+  the game is told a 16:9 window (the height kept, 16/9 of it as width) and draws 16:9; the real window keeps the
+  screen's shape. 0 **stretched** (the default: DXVK's present, or the phone's compositor, enlarges the picture to the
+  screen), 1 **16:9** with bars at the sides (`DXVK_PILLARBOX`, `tools/android/dxvk_mobile_pillarbox.patch`; the PC's
+  DXVK does not have it yet), 2 **ultrawide** (Hor+, the old behaviour, kept for tests and left out of the launcher
+  until it works). The launcher's Options have a "Screen" row (Stretched / 16:9). Checked: the fight ends on the PC
+  (1920x822 window, the game at 1456x822) and on the Galaxy A32.
+- Analysis aids: `USF_ARGS` (extra engine arguments on the `width=` value WinMain builds, e.g.
+  `map=world/2_musicworld/level/mu_boss/bossbird.isc` starts in that level; it writes a fresh profile, so use a scratch
+  `USF_DATA`), and `kill -USR1 <pid>` prints every XAudio2 voice (`hle_xaudio2.c`).
+
+## 2026-12-13 — Performance from the other ports (1.5)
+
+- `runtime/src/android_perf.c` (USFIV): the main thread, the presenting thread and the draw-call thread on the fast
+  cores when there are 2 (Helio G80: 2 x A75 + 6 x A55; in USF4 that took a fight from 14-17 to 32-35 fps), every game
+  thread on them with 4 or more, threads that inherited a fast-only mask freed, and an ADPF hint session told each
+  frame's duration against 16.7 ms. `USF_NO_PERF=1` off, `USF_PERF_LOG=1` logs it.
+- `libmain.so` linked `-Bsymbolic-functions` (USFIV): calls between lifted functions no longer go through the PLT.
+- `tools/android/dxvk_mobile_pipecache.patch` (UMVC3, then USFIV): the driver's pipelines in `<data>/rayman.vkpipelines`,
+  DXVK's state-cache workers at idle priority.
+- `<data>/fps_log.txt` (RE0): fps, worst frame, game CPU and draws every 2 s; the last session kept as `fps_log_prev.txt`.
+- Not taken: RE0's managed-buffer and eviction changes (its own lock layer, which this bridge does not have), USFIV's
+  frame interpolation (needs a 120 Hz panel, not yet run on a phone there).
