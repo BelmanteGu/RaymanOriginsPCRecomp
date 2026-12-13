@@ -8,6 +8,7 @@
  * (every HeapCreate handle allocates from the same guest heap).
  */
 #include <sched.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -118,8 +119,12 @@ uint32_t k32_GetSystemInfo(CPU *c, uint32_t a) {
     W32(p + 4, 4096);                                          /* page size */
     W32(p + 8, 0x10000);
     W32(p + 12, 0x7FFEFFFF);
-    W32(p + 16, 0xF);                                          /* active processor mask */
-    W32(p + 20, 4);                                            /* processors */
+    /* processors: 4, the same on every PC (the engine sizes its job workers from it); USF_NCPU changes it (netplay
+     * tests: 1 = the jobs on fewer threads, in a fixed order) */
+    uint32_t n = getenv("USF_NCPU") ? (uint32_t)atoi(getenv("USF_NCPU")) : 4;
+    if (n < 1 || n > 32) n = 4;
+    W32(p + 16, n == 32 ? 0xFFFFFFFFu : (1u << n) - 1u);       /* active processor mask */
+    W32(p + 20, n);                                            /* processors */
     W32(p + 24, 586);
     W32(p + 28, 0x10000);                                      /* allocation granularity */
     W16(p + 32, 6);
@@ -364,7 +369,8 @@ uint32_t k32_CompareFileTime(CPU *c, uint32_t a) {
     return x < y ? 0xFFFFFFFFu : x > y;
 }
 uint32_t k32_GetTimeZoneInformation(CPU *c, uint32_t a) { (void)c; memset(HOST(ARG(0)), 0, 172); return 0; }
-uint32_t k32_Sleep(CPU *c, uint32_t a) { (void)c; usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
+void net_vsleep(uint32_t ms);
+uint32_t k32_Sleep(CPU *c, uint32_t a) { (void)c; net_vsleep(ARG(0)); usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
 
 /* ---- COM and the device APIs not answered yet: fail cleanly so the game takes its "not available" path ---- */
 uint32_t x_CoInitializeEx(CPU *c, uint32_t a) { (void)c; (void)a; return 0; }

@@ -384,7 +384,8 @@ void game_pace(void) {
         prev = t;
     }
 }
-static uint32_t Present(CPU *c, uint32_t a) { (void)c; (void)a; r_present(); game_pace(); g_dev.frames++; return 0; }
+void net_after_present(void);   /* online co-op: state hash (netplay.c) */
+static uint32_t Present(CPU *c, uint32_t a) { (void)c; (void)a; r_present(); game_pace(); g_dev.frames++; net_after_present(); return 0; }
 static uint32_t GetBackBuffer(CPU *c, uint32_t a) { (void)c; W32(ARG(4), g_dev.backbuffer); return 0; }
 static uint32_t GetRasterStatus(CPU *c, uint32_t a) { (void)c; memset(HOST(ARG(2)), 0, 8); return 0; }
 static uint32_t SetRenderTarget(CPU *c, uint32_t a) { (void)c; if (ARG(1) < 4) g_dev.rt[ARG(1)] = ARG(2); return 0; }
@@ -551,7 +552,7 @@ HleFn vt_device[119] = {
     SetPSConstI, ok, SetPSConstB, ok, ok, ok, ok, CreateQuery};
 
 /* IDirect3DSwapChain9 */
-static uint32_t sc_Present(CPU *c, uint32_t a) { (void)c; (void)a; r_present(); g_dev.frames++; return 0; }
+static uint32_t sc_Present(CPU *c, uint32_t a) { (void)c; (void)a; r_present(); g_dev.frames++; net_after_present(); return 0; }
 static uint32_t sc_GetBackBuffer(CPU *c, uint32_t a) { (void)c; W32(ARG(3), g_dev.backbuffer); return 0; }
 static uint32_t sc_GetDisplayMode(CPU *c, uint32_t a) { (void)c; W32(ARG(1), g_dev.bb_w); W32(ARG(1) + 4, g_dev.bb_h); W32(ARG(1) + 8, 60); W32(ARG(1) + 12, g_dev.bb_fmt); return 0; }
 static uint32_t sc_GetDevice(CPU *c, uint32_t a) { (void)c; W32(ARG(1), g_device_guest); return 0; }

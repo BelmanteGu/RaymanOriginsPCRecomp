@@ -8,11 +8,14 @@
  *  - USF_STATEHASH=<file>: after every presented frame, writes "frame hash" (FNV-1a 64 of the game's .data) and, to
  *    <file>.pages, the hash of each 4 KiB page of .data (binary, NPAGES x 8 bytes a frame), so two runs can be
  *    compared (tools/netplay/statediff.py) and the first page that differs found.
+ *  - USF_STATEDUMP=<f1,f2,...>: the whole .data at those frames, to <USF_STATEHASH>.<frame> (raw), for statediff.py's
+ *    word-by-word comparison. USF_STOPFRAME=<n>: the process ends right after frame n (tests).
  * What it does not do (yet): networking, the heap's state.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "hle.h"
 #include "d3d9/d3d9.h"
@@ -21,22 +24,27 @@
 #define DATA_HI 0x00B02000u
 #define NPAGES ((DATA_HI - DATA_LO) / 4096u)
 
-/* ---- the virtual clock ---- */
+/* ---- the virtual clock ----
+ * Per thread: the frame's start (frame * 1/60 s) + what this thread spent in it: 1 us per clock read and the length
+ * of each Sleep (so "sleep until X ms have passed" loops end). Never goes back for a thread. */
 static int vclock = -1;
-static __thread uint32_t vcalls;               /* calls in this frame, per thread */
+static __thread uint64_t voff, vlast;          /* 100 ns units */
 static __thread uint32_t vframe = 0xFFFFFFFFu;
 
 int net_vclock(void) {
     if (vclock < 0) vclock = getenv("USF_VCLOCK") != NULL;
     return vclock;
 }
-/* the time in 100 ns units since start */
-uint64_t net_vtime100ns(void) {
+static uint64_t vnow(void) {
     uint32_t f = g_dev.frames;
-    if (f != vframe) { vframe = f; vcalls = 0; }
-    vcalls++;
-    return (uint64_t)f * 10000000ull / 60ull + (uint64_t)vcalls * 10ull;   /* + 1 us per call */
+    if (f != vframe) { vframe = f; voff = 0; }
+    uint64_t t = (uint64_t)f * 10000000ull / 60ull + voff;
+    if (t <= vlast) t = vlast + 1;
+    return vlast = t;
 }
+uint64_t net_vtime100ns(void) { voff += 10; return vnow(); }   /* a clock read: + 1 us */
+void net_vsleep(uint32_t ms);
+void net_vsleep(uint32_t ms) { if (net_vclock()) voff += (uint64_t)(ms ? ms : 0) * 10000ull + 10; }
 
 /* ---- the per-frame state hash ---- */
 static uint64_t fnv(const uint8_t *p, size_t n, uint64_t h) {
@@ -59,6 +67,13 @@ void net_after_present(void) {
             if (!f || !fp) on = 0;
         }
     }
+    static int stop = -1;
+    if (stop < 0) stop = getenv("USF_STOPFRAME") ? atoi(getenv("USF_STOPFRAME")) : 0;
+    if (stop && g_dev.frames >= (uint32_t)stop) {
+        if (f) { fflush(f); fflush(fp); }
+        fprintf(stderr, "usf: USF_STOPFRAME %d reached\n", stop);
+        _exit(0);
+    }
     if (!on) return;
     uint64_t pages[NPAGES], all = 0xCBF29CE484222325ull;
     for (uint32_t i = 0; i < NPAGES; i++) {
@@ -68,4 +83,18 @@ void net_after_present(void) {
     fprintf(f, "%u %016llx\n", g_dev.frames, (unsigned long long)all);
     fwrite(pages, 8, NPAGES, fp);
     if ((g_dev.frames & 63) == 0) { fflush(f); fflush(fp); }
+    const char *dl = getenv("USF_STATEDUMP");
+    char key[16];
+    snprintf(key, sizeof key, "%u", g_dev.frames);
+    for (const char *q = dl; q && *q;) {                 /* is this frame in the comma list? */
+        size_t n = strcspn(q, ",");
+        if (n == strlen(key) && !memcmp(q, key, n)) {
+            char dn[1024];
+            snprintf(dn, sizeof dn, "%s.%u", getenv("USF_STATEHASH"), g_dev.frames);
+            FILE *d = fopen(dn, "wb");
+            if (d) { fwrite(HOST(DATA_LO), 1, DATA_HI - DATA_LO, d); fclose(d); }
+            break;
+        }
+        q += n + (q[n] == ',');
+    }
 }
