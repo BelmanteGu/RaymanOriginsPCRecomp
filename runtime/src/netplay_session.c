@@ -52,7 +52,8 @@
 
 enum { M_HELLO = 1, M_WELCOME, M_FILE, M_START, M_INPUT, M_HASH, M_BYE, M_PING, M_PONG };
 typedef struct { uint8_t type, slot; uint16_t zero; uint32_t len; } Hdr;
-typedef struct { uint32_t magic, version, players, slot, delay; char fps[16]; } Welcome;
+typedef struct { uint32_t magic, version, players, slot, delay; char fps[16]; int32_t lang, lines; } Welcome;
+typedef struct { uint32_t delay; int32_t lang, lines; } StartMsg;     /* what everyone plays with (M_START) */
 typedef struct { uint32_t frame; NetPad pad; } InputMsg;
 typedef struct { uint32_t frame; uint32_t zero; uint64_t hash; } HashMsg;
 typedef struct { uint64_t us; uint32_t from, zero; } PingMsg;   /* sent back as it is (M_PONG): the round trip */
@@ -196,9 +197,29 @@ static void rm_tree(const char *path) {         /* only used on <data>/netplay/<
 }
 
 /* ---- setup, before the game starts ---- */
-static void session_env(const char *fps) {
+int port_setting(const char *key, int def);              /* touch.c: port_settings.txt */
+/* this device's quality (the launcher's lines) and language; -1: none (the PC) */
+static int my_lines(void) {
+#ifdef __ANDROID__
+    return port_setting("lines", 720);
+#else
+    return -1;
+#endif
+}
+/* For the session only (environment, nothing saved: leaving it, each game is as it was): the weakest device's
+ * quality and language for everyone (the lowest lines), the same screen for the game (UbiArt's gameplay reads the
+ * back buffer's and the window's size, hle_advapi.c), the same time and view. Each player's picture is still
+ * enlarged to their own screen, stretched or 16:9 as they chose. */
+static void session_env(const char *fps, int lang, int lines) {
     setenv("USF_VCLOCK", "1", 1);               /* the same time on every PC (netplay.c) */
     setenv("USF_ASPECT", "16:9", 1);            /* the same view: what the camera shows decides what runs */
+#ifdef __ANDROID__
+    if (lines > 0) { char l[16]; snprintf(l, sizeof l, "%d", lines); setenv("USF_PS_lines", l, 1); }   /* told 16:9 of it */
+#else
+    (void)lines;
+    setenv("RAYMAN_RES", "1280x720", 1);        /* the PC has no lines: a 16:9 window of 720 */
+#endif
+    if (lang >= 0) { char l[16]; snprintf(l, sizeof l, "%d", lang); setenv("USF_PS_lang", l, 1); }
     if (fps && fps[0]) setenv("RAYMAN_FPS", fps, 1); else unsetenv("RAYMAN_FPS");
 }
 
@@ -215,6 +236,7 @@ static int host_setup(int port) {
         return -1;
     }
     const char *fps = getenv("RAYMAN_FPS");
+    int best_lines = my_lines(), best_lang = port_setting("lang", -1);   /* the weakest device's (lowest lines) */
     for (int joined = 1; joined < nplayers; joined++) {
         fprintf(stderr, "net: host, port %d: waiting for player %d of %d\n", port, joined + 1, nplayers);
         int fd = accept(ls, NULL, NULL);
@@ -231,7 +253,8 @@ static int host_setup(int port) {
         free(p);
         int s = (int)hello.slot;                       /* the player number the lobby gave it, if free */
         if (s < 1 || s >= nplayers || fds[s] >= 0) for (s = 1; s < nplayers && fds[s] >= 0; s++) {}
-        Welcome w = {NET_MAGIC, NET_VERSION, (uint32_t)nplayers, (uint32_t)s, (uint32_t)delay, ""};
+        Welcome w = {NET_MAGIC, NET_VERSION, (uint32_t)nplayers, (uint32_t)s, (uint32_t)delay, "", port_setting("lang", -1), my_lines()};
+        if (hello.lines > 0 && (best_lines < 0 || hello.lines < best_lines)) { best_lines = hello.lines; best_lang = hello.lang; }
         snprintf(w.fps, sizeof w.fps, "%s", fps ? fps : "");
         send_msg(fd, M_WELCOME, 0, &w, sizeof w);
         send_tree(fd, g_data_dir, SAVE_SUB);
@@ -248,27 +271,33 @@ static int host_setup(int port) {
      * so the others' inputs come in time and the game never waits; USF_NET_DELAY fixes it, USF_NET_DELAY_MIN is
      * the least (a phone's Wi-Fi: 3) */
     if (!getenv("USF_NET_DELAY")) {
-        double worst = 0;
-        for (int s = 1; s < nplayers; s++)
-            for (int i = 0; i < 8; i++) {
+        double worst = 0;                                       /* the 80th percentile of 16 round trips, per player */
+        for (int s = 1; s < nplayers; s++) {
+            double rt[16];
+            int n = 0;
+            for (int i = 0; i < 16; i++) {
                 PingMsg pm = {now_us(), 0, 0};
                 if (send_msg(fds[s], M_PING, 0, &pm, sizeof pm)) break;
                 Hdr h; uint8_t *p = NULL;
                 if (recv_msg(fds[s], &h, &p) || h.type != M_PONG) { free(p); break; }
-                double r = (double)(now_us() - pm.us) / 1000.0;
-                if (r > worst) worst = r;
+                rt[n++] = (double)(now_us() - pm.us) / 1000.0;
                 free(p);
+                usleep(20000);
             }
+            for (int i = 1; i < n; i++) for (int j = i; j > 0 && rt[j] < rt[j - 1]; j--) { double t = rt[j]; rt[j] = rt[j - 1]; rt[j - 1] = t; }
+            if (n && rt[n * 4 / 5] > worst) worst = rt[n * 4 / 5];
+        }
         int lo = getenv("USF_NET_DELAY_MIN") ? atoi(getenv("USF_NET_DELAY_MIN")) : 2;
         delay = (int)(worst / (1000.0 / 60.0)) + 2;                /* (delay - 1) frames >= the round trip */
         if (delay < lo) delay = lo;
         if (delay < 2) delay = 2;
         if (delay > 10) delay = 10;
-        fprintf(stderr, "net: worst round trip %.1f ms: input delay %d frames\n", worst, delay);
+        fprintf(stderr, "net: round trip %.1f ms (80th percentile): input delay %d frames\n", worst, delay);
     }
-    uint32_t d = (uint32_t)delay;
-    for (int s = 1; s < nplayers; s++) send_msg(fds[s], M_START, 0, &d, sizeof d);
-    session_env(fps);
+    StartMsg st = {(uint32_t)delay, best_lang, best_lines};
+    for (int s = 1; s < nplayers; s++) send_msg(fds[s], M_START, 0, &st, sizeof st);
+    fprintf(stderr, "net: everyone plays with %d lines, language %d (the weakest device's)\n", best_lines, best_lang);
+    session_env(fps, best_lang, best_lines);
     return 0;
 }
 
@@ -290,7 +319,8 @@ static int client_setup(const char *addr, int port) {
     }
     if (fd < 0) { fprintf(stderr, "net: no host at %s:%d\n", addr, port); return -1; }
     tune(fd);
-    Welcome hello = {NET_MAGIC, NET_VERSION, 0, getenv("USF_NET_SLOT") ? (uint32_t)atoi(getenv("USF_NET_SLOT")) : 0, 0, ""};
+    Welcome hello = {NET_MAGIC, NET_VERSION, 0, getenv("USF_NET_SLOT") ? (uint32_t)atoi(getenv("USF_NET_SLOT")) : 0, 0, "",
+                     port_setting("lang", -1), my_lines()};
     send_msg(fd, M_HELLO, 0, &hello, sizeof hello);
     /* the session's own data folder: the host's saves, never the client's own */
     char dir[1100], save[1300];
@@ -317,7 +347,12 @@ static int client_setup(const char *addr, int port) {
             if (f) { fwrite(p + 4 + nl, 1, h.len - 4 - nl, f); fclose(f); }
             fprintf(stderr, "net: got %s (%u bytes)\n", rel, h.len - 4 - nl);
         } else if (h.type == M_PING) send_msg(fd, M_PONG, 0, p, h.len);   /* the host measures the round trip */
-        else if (h.type == M_START) { if (h.len >= 4) memcpy(&w.delay, p, 4); free(p); break; }
+        else if (h.type == M_START) {
+            StartMsg st;
+            if (h.len >= sizeof st) { memcpy(&st, p, sizeof st); w.delay = st.delay; w.lang = st.lang; w.lines = st.lines; }
+            free(p);
+            break;
+        }
         free(p);
     }
     if (w.magic != NET_MAGIC || w.slot < 1 || w.slot >= MAXP || w.players > MAXP) { close(fd); return -1; }
@@ -329,7 +364,7 @@ static int client_setup(const char *addr, int port) {
     extern char g_drive_dir[1100];
     snprintf(g_drive_dir, sizeof g_drive_dir, "%s/drive_c", dir);
     w.fps[sizeof w.fps - 1] = 0;
-    session_env(w.fps);
+    session_env(w.fps, w.lang, w.lines);
     return 0;
 }
 

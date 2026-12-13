@@ -92,6 +92,8 @@ int port_setting(const char *key, int def);
 int port_setting(const char *key, int def) {
     char p[1100], line[160];
     size_t n = strlen(key);
+    snprintf(p, sizeof p, "USF_PS_%s", key);                  /* online: the host's value (netplay_session.c) */
+    if (getenv(p)) return atoi(getenv(p));
     path(p, sizeof p);
     FILE *f = fopen(p, "r");
     while (f && fgets(line, sizeof line, f))
