@@ -150,7 +150,8 @@ int touch_active(void) { return active; }
  * 35 frames a second plays it at 58% speed; with it, a frame behind the clock is run without being drawn (the DXVK
  * bridge sends none of its GPU work), up to three in a row, and the game keeps its speed (d3d9_device.c game_pace). */
 int usf_frameskip(void);
-int usf_frameskip(void) { return set.frameskip; }
+int net_active(void);
+int usf_frameskip(void) { return set.frameskip && !net_active(); }   /* online: every frame, in step */
 
 /* ---- the port's menu ---- */
 enum { T_TITLE, T_CONTROLS, T_SIZE, T_OPACITY, T_RUN, T_CLOSE, T_ON, T_OFF, T_S, T_M, T_L, T_TOGGLE, T_HOLD, T_DRAG, T_RESET, T_DONE, T_N };

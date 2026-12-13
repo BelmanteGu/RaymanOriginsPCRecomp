@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "hle.h"
+#include "netplay.h"
 
 static SDL_Gamepad *pads[4];
 static uint32_t packet;
@@ -45,7 +46,11 @@ static int16_t axis(SDL_Gamepad *g, SDL_GamepadAxis a, int invert) {
 #include "d3d9/d3d9.h"
 static uint16_t scripted(uint8_t *lt, uint8_t *rt);
 uint16_t touch_buttons(void);                                  /* the on-screen controls (touch.c) */
-uint16_t usf_scripted_buttons(void) { uint8_t l = 0, r = 0; return scripted(&l, &r); }   /* touch: only through XInput, as a pad */
+uint16_t usf_scripted_buttons(void) {          /* online: the script is only this player's pad (usf_local_pad) */
+    if (net_active()) return 0;
+    uint8_t l = 0, r = 0;
+    return scripted(&l, &r);
+}   /* touch: only through XInput, as a pad */
 /* the script, read once (parsed at every pad read it cost the tests most of the game thread) */
 typedef struct { uint32_t f1, f2; uint16_t b; uint8_t lt, rt; } Press;
 static Press *presses;
@@ -140,10 +145,8 @@ static void recorded(uint16_t *b, uint8_t *lt, uint8_t *rt, int16_t *lx, int16_t
     pthread_mutex_unlock(&m);
 }
 
-uint32_t x_XInputGetState(CPU *c, uint32_t a) {
-    (void)c;
-    uint32_t idx = ARG(0), st = ARG(1);
-    if (idx > 3) return 1167;
+/* pad idx as this PC has it (idx 0 also the keyboard, touch and USF_INPUT); 0 = not connected */
+static int read_pad(uint32_t idx, NetPad *o) {
     open_pads();
     uint16_t b = 0;
     uint8_t lt = 0, rt = 0;
@@ -196,10 +199,21 @@ uint32_t x_XInputGetState(CPU *c, uint32_t a) {
         if (b != lb) fprintf(stderr, "pad: XInputGetState(0) sdl=%p buttons %04x lx %d ly %d\n", (void *)g, b, lx, ly);
         lb = b;
     }
-    if (!connected) return 1167;                               /* ERROR_DEVICE_NOT_CONNECTED */
-    W32(st, ++packet);
-    W16(st + 4, b); W8(st + 6, lt); W8(st + 7, rt);
-    W16(st + 8, (uint16_t)lx); W16(st + 10, (uint16_t)ly); W16(st + 12, (uint16_t)rx); W16(st + 14, (uint16_t)ry);
+    o->buttons = b; o->lt = lt; o->rt = rt; o->lx = lx; o->ly = ly; o->rx = rx; o->ry = ry;
+    return connected;
+}
+
+void usf_local_pad(NetPad *o) { if (!read_pad(0, o)) memset(o, 0, sizeof *o); }   /* online: this PC's player */
+
+uint32_t x_XInputGetState(CPU *c, uint32_t a) {
+    (void)c;
+    uint32_t idx = ARG(0), st = ARG(1);
+    if (idx > 3) return 1167;
+    NetPad p;
+    if (net_active() ? !net_pad(idx, &p) : !read_pad(idx, &p)) return 1167;   /* ERROR_DEVICE_NOT_CONNECTED */
+    W32(st, net_active() ? g_dev.frames : ++packet);   /* online: the same on every PC */
+    W16(st + 4, p.buttons); W8(st + 6, p.lt); W8(st + 7, p.rt);
+    W16(st + 8, (uint16_t)p.lx); W16(st + 10, (uint16_t)p.ly); W16(st + 12, (uint16_t)p.rx); W16(st + 14, (uint16_t)p.ry);
     return 0;
 }
 
@@ -207,7 +221,8 @@ uint32_t x_XInputGetCapabilities(CPU *c, uint32_t a) {
     (void)c;
     if (ARG(0) > 3) return 1167;
     open_pads();
-    if (ARG(0) != 0 && !pads[ARG(0)]) return 1167;
+    NetPad np;
+    if (net_active() ? !net_pad(ARG(0), &np) : (ARG(0) != 0 && !pads[ARG(0)])) return 1167;
     uint32_t p = ARG(2);
     memset(HOST(p), 0, 20);
     W8(p, 1);                                                  /* XINPUT_DEVTYPE_GAMEPAD */

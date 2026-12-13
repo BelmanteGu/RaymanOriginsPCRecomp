@@ -52,10 +52,12 @@ uint8_t dik_of_sdl(int s) {
     }
 }
 
+int net_active(void);
 static uint32_t kb_state(CPU *c, uint32_t a) {
     (void)c;
     uint32_t n = ARG(1), p = ARG(2);
     memset(HOST(p), 0, n);
+    if (net_active()) return 0;                                /* online: the keyboard reaches the game as a pad only */
     int nk = 0;
     const bool *k = SDL_GetKeyboardState(&nk);
     for (int s = 0; s < nk; s++) {
@@ -102,6 +104,7 @@ static uint32_t pad_state(CPU *c, uint32_t a) {
     (void)c;
     uint32_t n = ARG(1), p = ARG(2);
     memset(HOST(p), 0, n);
+    if (net_active()) return 0;                                /* online: pads through XInput (the session) only */
     if (!sdlpad) { int k = 0; SDL_JoystickID *ids = SDL_GetGamepads(&k); if (k > 0) sdlpad = SDL_OpenGamepad(ids[0]); SDL_free(ids); }
     int lx = 0, ly = 0, rx = 0, ry = 0, z = 0;
     uint8_t btn[16] = {0};

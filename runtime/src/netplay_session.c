@@ -1,0 +1,431 @@
+/* Online co-op: every player runs their own game on their own PC; only the pads travel (lockstep). To each game the
+ * remote players are just more XInput pads, so the game's own local co-op does the rest.
+ *
+ * How:
+ *  - USF_NET=host[:port] or USF_NET=join:<address>[:port] (port 7777). The host also takes USF_NET_PLAYERS (2-4,
+ *    default 2) and USF_NET_DELAY (input delay in frames, 1-30, default 3).
+ *  - Before the game starts, the clients connect to the host (TCP, no Nagle; star: the host relays). The host decides:
+ *    each client gets its player slot (host = pad 0, clients = pads 1..3), the frame rate, and the host's saves and
+ *    registry, written to <data>/netplay, so a client's own saves are never touched. Everyone gets the 16:9 picture
+ *    (what the camera shows must be the same) and the virtual clock (netplay.c).
+ *  - Every frame F (at Present): the local pad (keyboard, pad 0, touch, USF_INPUT) becomes this player's input for
+ *    frame F + delay and is sent; then the game waits until it has every player's input for frame F. XInputGetState
+ *    answers those inputs; the keyboard and DirectInput no longer reach the game directly (hle_user32.c,
+ *    hle_dinput.c), nor does losing the focus.
+ *  - Every 60 frames each player sends a hash of the game's .data without heap pointers and the known noise (particle
+ *    random numbers, timers): a difference is logged as a possible desync.
+ *  - A player that leaves (or 15 s with nothing) ends the session: each game goes on alone with its local pad.
+ * What it does not do (yet): join after the start, repair a desync, NAT traversal (internet: open/forward the port).
+ */
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "hle.h"
+#include "d3d9/d3d9.h"
+#include "netplay.h"
+
+#define NET_MAGIC 0x504E4F52u                   /* "RONP" */
+#define NET_VERSION 1
+#define MAXP 4
+#define RING 1024                               /* frames of input kept per player (more than any delay) */
+#define SAVE_SUB "drive_c/Users/player/Documents/My Games/Rayman Origins"
+
+enum { M_HELLO = 1, M_WELCOME, M_FILE, M_START, M_INPUT, M_HASH, M_BYE };
+typedef struct { uint8_t type, slot; uint16_t zero; uint32_t len; } Hdr;
+typedef struct { uint32_t magic, version, players, slot, delay; char fps[16]; } Welcome;
+typedef struct { uint32_t frame; NetPad pad; } InputMsg;
+typedef struct { uint32_t frame; uint32_t zero; uint64_t hash; } HashMsg;
+
+static int net_on;                              /* a session is running */
+static int is_host, me, nplayers, delay;
+static int fds[MAXP] = {-1, -1, -1, -1};        /* host: fds[slot] per client; client: fds[0] = the host */
+static NetPad pads[MAXP][RING];
+static uint32_t have[MAXP];                     /* frames [0, have[s]) of player s are known */
+static uint64_t hashes[MAXP][64];               /* frame / 60 % 64 */
+static uint32_t hash_frame[MAXP][64];
+static uint32_t desyncs, last_desync;
+typedef struct { uint8_t *b; size_t n, cap; } Buf;
+static Buf rx[MAXP];
+
+int net_active(void) { return net_on; }
+int net_local_slot(void) { return me; }
+
+/* ---- sockets ---- */
+static int send_all(int fd, const void *p, size_t n) {
+    const uint8_t *q = p;
+    while (n) {
+        ssize_t k = send(fd, q, n, MSG_NOSIGNAL);
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { struct pollfd w = {fd, POLLOUT, 0}; poll(&w, 1, 100); continue; }
+        if (k <= 0) return -1;
+        q += k; n -= (size_t)k;
+    }
+    return 0;
+}
+static int recv_all(int fd, void *p, size_t n) {
+    uint8_t *q = p;
+    while (n) {
+        ssize_t k = recv(fd, q, n, 0);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return -1;
+        q += k; n -= (size_t)k;
+    }
+    return 0;
+}
+static int send_msg(int fd, int type, int slot, const void *p, uint32_t n) {
+    if (fd < 0) return -1;
+    Hdr h = {(uint8_t)type, (uint8_t)slot, 0, n};
+    uint8_t tmp[sizeof h + 64];
+    if (n <= 64) {                              /* small messages in one send: one TCP segment */
+        memcpy(tmp, &h, sizeof h);
+        memcpy(tmp + sizeof h, p, n);
+        return send_all(fd, tmp, sizeof h + n);
+    }
+    return send_all(fd, &h, sizeof h) || send_all(fd, p, n) ? -1 : 0;
+}
+static int recv_msg(int fd, Hdr *h, uint8_t **p) {      /* blocking (setup only) */
+    if (recv_all(fd, h, sizeof *h)) return -1;
+    if (h->len > (64u << 20)) return -1;
+    *p = malloc(h->len + 1);
+    return recv_all(fd, *p, h->len);
+}
+static void tune(int fd) {
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+}
+
+/* ---- the host's saves, for the clients ---- */
+static void send_tree(int fd, const char *root, const char *rel) {
+    char path[2048];
+    snprintf(path, sizeof path, "%s/%s", root, rel);
+    struct stat st;
+    if (stat(path, &st)) return;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(path);
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            if (e->d_name[0] == '.') continue;
+            char sub[2048];
+            snprintf(sub, sizeof sub, "%s/%s", rel, e->d_name);
+            send_tree(fd, root, sub);
+        }
+        if (d) closedir(d);
+        return;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_size > (32 << 20)) return;
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    uint32_t nl = (uint32_t)strlen(rel), n = (uint32_t)st.st_size;
+    uint8_t *m = malloc(4 + nl + n);
+    memcpy(m, &nl, 4);
+    memcpy(m + 4, rel, nl);
+    size_t got = fread(m + 4 + nl, 1, n, f);
+    fclose(f);
+    if (got == n) send_msg(fd, M_FILE, 0, m, 4 + nl + n);
+    free(m);
+    fprintf(stderr, "net: sent %s (%u bytes)\n", rel, n);
+}
+static void mkdirs(char *path) {                /* every folder of path (the last component is a file) */
+    for (char *s = path + 1; *s; s++)
+        if (*s == '/') { *s = 0; mkdir(path, 0755); *s = '/'; }
+}
+static void rm_tree(const char *path) {         /* only used on <data>/netplay/<save folder> */
+    DIR *d = opendir(path);
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char sub[2048];
+        snprintf(sub, sizeof sub, "%s/%s", path, e->d_name);
+        struct stat st;
+        if (!lstat(sub, &st) && S_ISDIR(st.st_mode)) rm_tree(sub);
+        else unlink(sub);
+    }
+    if (d) closedir(d);
+    rmdir(path);
+}
+
+/* ---- setup, before the game starts ---- */
+static void session_env(const char *fps) {
+    setenv("USF_VCLOCK", "1", 1);               /* the same time on every PC (netplay.c) */
+    setenv("USF_ASPECT", "16:9", 1);            /* the same view: what the camera shows decides what runs */
+    if (fps && fps[0]) setenv("RAYMAN_FPS", fps, 1); else unsetenv("RAYMAN_FPS");
+}
+
+static int host_setup(int port) {
+    int ls = socket(AF_INET6, SOCK_STREAM, 0), zero = 0, one = 1;
+    setsockopt(ls, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);   /* IPv4 too */
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in6 a = {0};
+    a.sin6_family = AF_INET6;
+    a.sin6_port = htons((uint16_t)port);
+    a.sin6_addr = in6addr_any;
+    if (ls < 0 || bind(ls, (struct sockaddr *)&a, sizeof a) || listen(ls, 4)) {
+        fprintf(stderr, "net: cannot listen on port %d: %s\n", port, strerror(errno));
+        return -1;
+    }
+    const char *fps = getenv("RAYMAN_FPS");
+    for (int s = 1; s < nplayers; s++) {
+        fprintf(stderr, "net: host, port %d: waiting for player %d of %d\n", port, s + 1, nplayers);
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) { s--; continue; }
+        tune(fd);
+        Hdr h;
+        uint8_t *p = NULL;
+        Welcome hello = {0};
+        if (recv_msg(fd, &h, &p) || h.type != M_HELLO || h.len < sizeof hello ||
+            (memcpy(&hello, p, sizeof hello), hello.magic != NET_MAGIC || hello.version != NET_VERSION)) {
+            fprintf(stderr, "net: a connection that is not this game's netplay (or another version): refused\n");
+            free(p); close(fd); s--; continue;
+        }
+        free(p);
+        Welcome w = {NET_MAGIC, NET_VERSION, (uint32_t)nplayers, (uint32_t)s, (uint32_t)delay, ""};
+        snprintf(w.fps, sizeof w.fps, "%s", fps ? fps : "");
+        send_msg(fd, M_WELCOME, 0, &w, sizeof w);
+        send_tree(fd, g_data_dir, SAVE_SUB);
+        send_tree(fd, g_data_dir, "registry.txt");
+        fds[s] = fd;
+        fprintf(stderr, "net: player %d connected\n", s + 1);
+    }
+    close(ls);
+    for (int s = 1; s < nplayers; s++) send_msg(fds[s], M_START, 0, NULL, 0);
+    session_env(fps);
+    return 0;
+}
+
+static int client_setup(const char *addr, int port) {
+    char ps[16];
+    snprintf(ps, sizeof ps, "%d", port);
+    struct addrinfo hints = {0}, *res = NULL;
+    hints.ai_socktype = SOCK_STREAM;
+    int fd = -1;
+    for (int tries = 0; fd < 0 && tries < 600; tries++) {          /* the host may start later: 60 s */
+        if (getaddrinfo(addr, ps, &hints, &res) == 0) {
+            for (struct addrinfo *r = res; r && fd < 0; r = r->ai_next) {
+                fd = socket(r->ai_family, SOCK_STREAM, 0);
+                if (fd >= 0 && connect(fd, r->ai_addr, r->ai_addrlen)) { close(fd); fd = -1; }
+            }
+            freeaddrinfo(res);
+        }
+        if (fd < 0) { if (tries % 50 == 0) fprintf(stderr, "net: connecting to %s:%d...\n", addr, port); usleep(100000); }
+    }
+    if (fd < 0) { fprintf(stderr, "net: no host at %s:%d\n", addr, port); return -1; }
+    tune(fd);
+    Welcome hello = {NET_MAGIC, NET_VERSION, 0, 0, 0, ""};
+    send_msg(fd, M_HELLO, 0, &hello, sizeof hello);
+    /* the session's own data folder: the host's saves, never the client's own */
+    char dir[1100], save[1300];
+    snprintf(dir, sizeof dir, "%s/netplay", g_data_dir);
+    mkdir(dir, 0755);
+    snprintf(save, sizeof save, "%s/%s", dir, SAVE_SUB);
+    rm_tree(save);
+    Welcome w = {0};
+    for (;;) {
+        Hdr h;
+        uint8_t *p = NULL;
+        if (recv_msg(fd, &h, &p)) { fprintf(stderr, "net: the host closed the connection during setup\n"); free(p); close(fd); return -1; }
+        if (h.type == M_WELCOME && h.len >= sizeof w) memcpy(&w, p, sizeof w);
+        else if (h.type == M_FILE && h.len >= 4) {
+            uint32_t nl;
+            memcpy(&nl, p, 4);
+            char rel[1024], path[2200];
+            if (nl >= sizeof rel || 4 + nl > h.len || strstr((char *)p + 4, "..")) { free(p); continue; }
+            memcpy(rel, p + 4, nl); rel[nl] = 0;
+            if (strstr(rel, "..")) { free(p); continue; }   /* stays inside the session folder */
+            snprintf(path, sizeof path, "%s/%s", dir, rel);
+            mkdirs(path);
+            FILE *f = fopen(path, "wb");
+            if (f) { fwrite(p + 4 + nl, 1, h.len - 4 - nl, f); fclose(f); }
+            fprintf(stderr, "net: got %s (%u bytes)\n", rel, h.len - 4 - nl);
+        } else if (h.type == M_START) { free(p); break; }
+        free(p);
+    }
+    if (w.magic != NET_MAGIC || w.slot < 1 || w.slot >= MAXP || w.players > MAXP) { close(fd); return -1; }
+    me = (int)w.slot; nplayers = (int)w.players; delay = (int)w.delay;
+    fds[0] = fd;
+    snprintf(g_data_dir, sizeof g_data_dir, "%s", dir);
+    w.fps[sizeof w.fps - 1] = 0;
+    session_env(w.fps);
+    return 0;
+}
+
+void net_init(void) {
+    const char *e = getenv("USF_NET");
+    if (!e || !*e) return;
+    char spec[256];
+    snprintf(spec, sizeof spec, "%s", e);
+    int port = 7777;
+    if (!strncmp(spec, "host", 4)) {
+        if (spec[4] == ':') port = atoi(spec + 5);
+        is_host = 1; me = 0;
+        nplayers = getenv("USF_NET_PLAYERS") ? atoi(getenv("USF_NET_PLAYERS")) : 2;
+        if (nplayers < 2 || nplayers > MAXP) nplayers = 2;
+        delay = getenv("USF_NET_DELAY") ? atoi(getenv("USF_NET_DELAY")) : 3;
+        if (delay < 1 || delay > 30) delay = 3;
+        if (host_setup(port)) return;
+    } else if (!strncmp(spec, "join:", 5)) {
+        char *addr = spec + 5, *colon = strrchr(addr, ':');
+        if (colon && !strchr(colon, ']') && strchr(addr, ':') == colon) { *colon = 0; port = atoi(colon + 1); }
+        if (addr[0] == '[') { addr++; char *b = strchr(addr, ']'); if (b) *b = 0; }
+        if (client_setup(addr, port)) return;
+    } else {
+        fprintf(stderr, "net: USF_NET=%s not understood (host[:port] or join:<address>[:port])\n", e);
+        return;
+    }
+    for (int s = 0; s < nplayers; s++) have[s] = (uint32_t)delay;   /* frames 0..delay-1: nobody presses anything */
+    for (int s = 0; s < MAXP; s++) if (fds[s] >= 0) fcntl(fds[s], F_SETFL, fcntl(fds[s], F_GETFL) | O_NONBLOCK);
+    net_on = 1;
+    fprintf(stderr, "net: session of %d players, this PC is player %d, input delay %d frames\n", nplayers, me + 1, delay);
+}
+
+/* ---- during the game ---- */
+static void end_session(const char *why) {
+    if (!net_on) return;
+    fprintf(stderr, "net: session over at frame %u (%s); playing on alone\n", g_dev.frames, why);
+    for (int s = 0; s < MAXP; s++) if (fds[s] >= 0) { send_msg(fds[s], M_BYE, 0, NULL, 0); close(fds[s]); fds[s] = -1; }
+    net_on = 0;
+}
+
+static void got_input(int slot, const InputMsg *m) {
+    if (slot < 0 || slot >= nplayers || slot == me) return;
+    if (m->frame != have[slot]) return;                         /* TCP keeps the order: anything else is stale */
+    pads[slot][m->frame % RING] = m->pad;
+    have[slot] = m->frame + 1;
+    if (is_host)                                                /* the star: pass it on to the other clients */
+        for (int s = 1; s < nplayers; s++) if (s != slot) send_msg(fds[s], M_INPUT, slot, m, sizeof *m);
+}
+static void got_hash(int slot, const HashMsg *m) {
+    if (slot < 0 || slot >= nplayers) return;
+    int k = (int)(m->frame / 60u % 64u);
+    hashes[slot][k] = m->hash;
+    hash_frame[slot][k] = m->frame;
+    if (is_host)
+        for (int s = 1; s < nplayers; s++) if (s != slot) send_msg(fds[s], M_HASH, slot, m, sizeof *m);
+    if (hash_frame[me][k] == m->frame && hashes[me][k] != m->hash) {
+        desyncs++;
+        if (desyncs <= 5 || m->frame - last_desync >= 3600)
+            fprintf(stderr, "net: possible desync with player %d at frame %u (%u so far)\n", slot + 1, m->frame, desyncs);
+        last_desync = m->frame;
+    }
+}
+
+/* read what has arrived; 0 = fine, -1 = a peer is gone */
+static int pump(int wait_ms) {
+    struct pollfd pf[MAXP];
+    int idx[MAXP], n = 0;
+    for (int s = 0; s < MAXP; s++) if (fds[s] >= 0) { pf[n].fd = fds[s]; pf[n].events = POLLIN; pf[n].revents = 0; idx[n++] = s; }
+    if (!n) return -1;
+    if (poll(pf, (nfds_t)n, wait_ms) <= 0) return 0;
+    for (int i = 0; i < n; i++) {
+        if (!(pf[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+        int s = idx[i];
+        Buf *b = &rx[s];
+        for (;;) {
+            if (b->cap - b->n < 4096) { b->cap = b->cap ? b->cap * 2 : 65536; b->b = realloc(b->b, b->cap); }
+            ssize_t k = recv(fds[s], b->b + b->n, b->cap - b->n, 0);
+            if (k > 0) { b->n += (size_t)k; continue; }
+            if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+            if (k < 0 && errno == EINTR) continue;
+            return -1;                                          /* closed or broken */
+        }
+        size_t at = 0;
+        while (b->n - at >= sizeof(Hdr)) {
+            Hdr h;
+            memcpy(&h, b->b + at, sizeof h);
+            if (b->n - at < sizeof h + h.len) break;
+            const uint8_t *p = b->b + at + sizeof h;
+            /* a client's messages are its own; the host's carry the player they are about */
+            int slot = is_host ? s : h.slot;
+            if (h.type == M_INPUT && h.len == sizeof(InputMsg)) { InputMsg m; memcpy(&m, p, sizeof m); got_input(slot, &m); }
+            else if (h.type == M_HASH && h.len == sizeof(HashMsg)) { HashMsg m; memcpy(&m, p, sizeof m); got_hash(slot, &m); }
+            else if (h.type == M_BYE) return -1;
+            at += sizeof h + h.len;
+        }
+        memmove(b->b, b->b + at, b->n - at);
+        b->n -= at;
+    }
+    return 0;
+}
+
+static void broadcast(int type, const void *m, uint32_t n) {
+    if (is_host) { for (int s = 1; s < nplayers; s++) send_msg(fds[s], type, 0, m, n); }
+    else send_msg(fds[0], type, me, m, n);
+}
+
+/* the .data hash without what differs between two PCs playing the same game: heap pointers (every allocation's
+ * address depends on the threads' timing), the particle generators' random numbers and timers */
+static uint64_t sync_hash(void) {
+    static const uint32_t noise[] = {0xA8A9FC, 0xA8AA14, 0xAF7FEC, 0xAFB9AC, 0xAFBF40, 0xAFDE98, 0xAFF868};
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (uint32_t a = 0xA83000u; a < 0xB02000u; a += 4) {
+        uint32_t v = R32(a);
+        if (v >= 0x01000000u && v < 0x7E000000u && !(v & 3)) continue;
+        int skip = 0;
+        for (size_t i = 0; i < sizeof noise / sizeof noise[0]; i++) skip |= a == noise[i];
+        if (skip) continue;
+        h ^= v; h *= 0x100000001B3ull;
+    }
+    return h;
+}
+
+/* at each Present: g_dev.frames has just become F */
+void net_frame(void) {
+    if (!net_on) return;
+    uint32_t f = g_dev.frames;
+    NetPad local;
+    usf_local_pad(&local);
+    InputMsg m = {have[me], local};                             /* = F + delay - 1 + 1: this frame's own input slot */
+    pads[me][m.frame % RING] = local;
+    have[me] = m.frame + 1;
+    broadcast(M_INPUT, &m, sizeof m);
+    if (f % 60u == 0) {
+        HashMsg hm = {f, 0, sync_hash()};
+        int k = (int)(f / 60u % 64u);
+        hashes[me][k] = hm.hash;
+        hash_frame[me][k] = f;
+        broadcast(M_HASH, &hm, sizeof hm);
+        for (int s = 0; s < nplayers; s++)                      /* theirs may have come first */
+            if (s != me && hash_frame[s][k] == f && hashes[s][k] != hm.hash) {
+                desyncs++;
+                if (desyncs <= 5 || f - last_desync >= 3600)
+                    fprintf(stderr, "net: possible desync with player %d at frame %u (%u so far)\n", s + 1, f, desyncs);
+                last_desync = f;
+            }
+    }
+    struct timespec t0, t;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int warned = 0;
+    for (;;) {
+        int ready = 1;
+        for (int s = 0; s < nplayers; s++) ready &= have[s] > f;
+        if (ready) break;
+        if (pump(5)) { end_session("a player left"); return; }
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        double w = (double)(t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9;
+        if (w > 2.0 && !warned) { fprintf(stderr, "net: waiting for the other players (frame %u)\n", f); warned = 1; }
+        if (w > 15.0) { end_session("nothing from a player for 15 s"); return; }
+    }
+    pump(0);                                                    /* what else has come (hashes) */
+}
+
+/* the pad of player `slot` for the frame the game is in; 0 = that player is not in the session */
+int net_pad(uint32_t slot, NetPad *o) {
+    if (!net_on || slot >= (uint32_t)nplayers) return 0;
+    uint32_t f = g_dev.frames;
+    if (f < have[slot]) *o = pads[slot][f % RING];
+    else memset(o, 0, sizeof *o);
+    return 1;
+}

@@ -202,6 +202,7 @@ uint32_t u32_GetRawInputData(CPU *c, uint32_t a) {
     return 32;
 }
 
+int net_active(void);
 static void pump(void) {
     if (!sdl_ready) return;
     SDL_Event e;
@@ -222,10 +223,11 @@ static void pump(void) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED: g_quitting = 1; post(HWND_MAIN, 0x0010u, 0, 0); break;   /* WM_CLOSE */
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            if (net_active()) break;                           /* online: the focus must not pause one game only */
             post(HWND_MAIN, 0x001Cu, 1, 0); post(HWND_MAIN, 0x0006u, 1, 0); post(HWND_MAIN, 0x0007u, 0, 0);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            if (getenv("USF_ALWAYS_FOCUS")) break;            /* unattended tests: keep reading input */
+            if (getenv("USF_ALWAYS_FOCUS") || net_active()) break;   /* tests; online: never one game alone */
             post(HWND_MAIN, 0x001Cu, 0, 0); post(HWND_MAIN, 0x0006u, 0, 0); post(HWND_MAIN, 0x0008u, 0, 0);
             break;
         case SDL_EVENT_WINDOW_RESIZED:
@@ -235,7 +237,7 @@ static void pump(void) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
             uint32_t vk = vk_of(e.key.key);
-            if (!vk) break;
+            if (!vk || net_active()) break;                    /* online: the keyboard is this player's pad only */
             int down = e.type == SDL_EVENT_KEY_DOWN;
             keys[vk] = (uint8_t)down;
             post(HWND_MAIN, down ? 0x0100u : 0x0101u, vk, 1u | (uint32_t)e.key.scancode << 16 | (down ? 0u : 0xC0000000u));

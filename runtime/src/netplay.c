@@ -10,7 +10,8 @@
  *    compared (tools/netplay/statediff.py) and the first page that differs found.
  *  - USF_STATEDUMP=<f1,f2,...>: the whole .data at those frames, to <USF_STATEHASH>.<frame> (raw), for statediff.py's
  *    word-by-word comparison. USF_STOPFRAME=<n>: the process ends right after frame n (tests).
- * What it does not do (yet): networking, the heap's state.
+ * The session itself (USF_NET) is netplay_session.c.
+ * What it does not do: the heap's state.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@
 
 #include "hle.h"
 #include "d3d9/d3d9.h"
+#include "netplay.h"
 
 #define DATA_LO 0x00A83000u                  /* .data, from the PE headers (bss included, up to .rsrc) */
 #define DATA_HI 0x00B02000u
@@ -67,6 +69,7 @@ void net_after_present(void) {
             if (!f || !fp) on = 0;
         }
     }
+    net_frame();                                         /* the session's lockstep (netplay_session.c) */
     static int stop = -1;
     if (stop < 0) stop = getenv("USF_STOPFRAME") ? atoi(getenv("USF_STOPFRAME")) : 0;
     if (stop && g_dev.frames >= (uint32_t)stop) {
