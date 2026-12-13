@@ -97,7 +97,7 @@ final class OnlineMenu {
     }
 
     private void main(Canvas c) {
-        art.text(c, ui.t("Online"), 0.95f, WHITE, 1170, 215, SHADOW);
+        art.text(c, ui.t("Online (beta)"), 0.95f, WHITE, 1170, 215, SHADOW);
         art.text(c, ui.t("Your name") + ": " + lobby.myName, 0.46f, CREAM, 1170, 312, SHADOW);
         art.text(c, ui.t("Up to 4 players, each with their own game"), 0.34f, DIM, 1170, 372, 0);
         String[] items = {"Make a room", "Join a room", "Back"};

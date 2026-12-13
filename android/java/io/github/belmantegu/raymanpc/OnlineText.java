@@ -10,7 +10,7 @@ final class OnlineText {
         if (done) return;
         done = true;
         Map<String, String[]> m = MenuText.I18N;
-        m.put("Online", new String[] {"En ligne", "Online", "En línea", "Online", "Online", "Online", "Online", "Онлайн"});
+        m.put("Online (beta)", new String[] {"En ligne (bêta)", "Online (Beta)", "En línea (beta)", "Online (beta)", "Online (bèta)", "Online (beta)", "Online (beta)", "Онлайн (бета)"});
         m.put("Your name", new String[] {"Votre nom", "Dein Name", "Tu nombre", "Il tuo nome", "Je naam", "Seu nome", "Twoja nazwa", "Ваше имя"});
         m.put("Up to 4 players, each with their own game", new String[] {"Jusqu'à 4 joueurs, chacun avec son jeu", "Bis zu 4 Spieler, jeder mit seinem Spiel",
             "Hasta 4 jugadores, cada uno con su juego", "Fino a 4 giocatori, ognuno col suo gioco", "Tot 4 spelers, elk met een eigen spel",

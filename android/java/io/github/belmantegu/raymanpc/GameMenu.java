@@ -53,7 +53,7 @@ final class GameMenu extends View {
     private String status = "";
     private String busy;                                  /* a long job (the light copy): shown, and input waits */
 
-    private static final String[] HOME = {"Play", "Online", "Options", "Game files", "Quit Game"};
+    private static final String[] HOME = {"Play", "Online (beta)", "Options", "Game files", "Quit Game"};
     private static final String[] SIZES = {"Off", "S", "M", "L"};
     static final String[] LANGS = {"English", "Français", "Deutsch", "Español", "Italiano", "Português", "Polski", "Русский",
         "Nederlands", "Čeština", "Magyar", "Japanese"};                 /* the game's 12 (hle_advapi.c maps them) */
@@ -298,14 +298,14 @@ final class GameMenu extends View {
             float h = a < 0.5f ? 80 : 48;
             if (fade > 0.5f) hit(700, y - h, 1700, y + h, () -> { if (item == sel) choose(); else sel = item; });
         }
-        art.text(c, "Port 1.5 online - 1.0.32504", 0.41f, WHITE, 2010, 974, SHADOW);
+        art.text(c, "Port 2.0 (online beta) - 1.0.32504", 0.41f, WHITE, 1950, 974, SHADOW);
         if (!status.isEmpty()) art.text(c, t(status), 0.42f, ORANGE, 1170, 1020, SHADOW);
     }
     private void choose() {
         switch (HOME[sel]) {
             case "Play": host.play(); break;
             case "Options": screen = 2; f = 0; break;
-            case "Online": if (online != null) { online.leave(); screen = 3; } break;
+            case "Online (beta)": if (online != null) { online.leave(); screen = 3; } break;
             case "Game files": host.pickFolder(); break;
             default: host.quit(); break;
         }
