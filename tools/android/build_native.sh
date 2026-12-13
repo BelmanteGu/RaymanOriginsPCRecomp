@@ -54,7 +54,7 @@ EOF
 $CC -c $OBJ/callsites_blob.S -o $OBJ/callsites_blob.o
 $CXX -shared -o $OUT/libmain.so $OBJ/*.o private/obj/a64/lifted_[0-9]*.o $SHADERC $FFL $OPUS/lib/libopus.a -lz \
   $ADT/libadrenotools.a $ADT/lib/linkernsbypass/liblinkernsbypass.a \
-  -L$SDL3_ANDROID -lSDL3 -lvulkan -landroid -llog -lm -static-libstdc++ -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL
+  -L$SDL3_ANDROID -lSDL3 -lvulkan -landroid -llog -lm -static-libstdc++ -Wl,--gc-sections -Wl,-Bsymbolic-functions -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL
 cp $SDL3_ANDROID/libSDL3.so $OUT/
 # libpack.so: the launcher compresses the player's archive with it (runtime/android/pack_jni.c, runtime/src/lite_make.c)
 $CC -O2 -fPIC -shared -Iruntime/src -I$OPUS/include/opus -o $OUT/libpack.so runtime/android/pack_jni.c runtime/src/lite_make.c \

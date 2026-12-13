@@ -36,6 +36,7 @@ patches in this order (`patch -p1` inside `private/deps/dxvk-mobile`):
 8. `tools/android/dxvk_mobile_adreno_perf.patch` (framebuffer cache, the window's buffers at the game's size, fragment-only
    barriers, no blending where a format cannot blend)
 9. `tools/android/dxvk_mobile_pillarbox.patch` (the 16:9 screen mode's bars at the sides: DXVK_PILLARBOX)
+10. `tools/android/dxvk_mobile_pipecache.patch` (the driver's pipelines kept on disk, state-cache workers at idle priority)
 
 The new shaders' headers are made with `glslangValidator -V --vn <name> -o generated/<name>.h <file>` (names in the
 patches' headers), then `sh tools/android/build_dxvk_mobile.sh`.

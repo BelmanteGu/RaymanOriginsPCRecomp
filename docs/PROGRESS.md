@@ -679,3 +679,16 @@ The full account, with every measurement, switch and file: [ANDROID-PERFORMANCE.
 - Analysis aids: `USF_ARGS` (extra engine arguments on the `width=` value WinMain builds, e.g.
   `map=world/2_musicworld/level/mu_boss/bossbird.isc` starts in that level; it writes a fresh profile, so use a scratch
   `USF_DATA`), and `kill -USR1 <pid>` prints every XAudio2 voice (`hle_xaudio2.c`).
+
+## 2026-12-13 — Performance from the other ports (1.3.2)
+
+- `runtime/src/android_perf.c` (USFIV): the main thread, the presenting thread and the draw-call thread on the fast
+  cores when there are 2 (Helio G80: 2 x A75 + 6 x A55; in USF4 that took a fight from 14-17 to 32-35 fps), every game
+  thread on them with 4 or more, threads that inherited a fast-only mask freed, and an ADPF hint session told each
+  frame's duration against 16.7 ms. `USF_NO_PERF=1` off, `USF_PERF_LOG=1` logs it.
+- `libmain.so` linked `-Bsymbolic-functions` (USFIV): calls between lifted functions no longer go through the PLT.
+- `tools/android/dxvk_mobile_pipecache.patch` (UMVC3, then USFIV): the driver's pipelines in `<data>/rayman.vkpipelines`,
+  DXVK's state-cache workers at idle priority.
+- `<data>/fps_log.txt` (RE0): fps, worst frame, game CPU and draws every 2 s; the last session kept as `fps_log_prev.txt`.
+- Not taken: RE0's managed-buffer and eviction changes (its own lock layer, which this bridge does not have), USFIV's
+  frame interpolation (needs a 120 Hz panel, not yet run on a phone there).

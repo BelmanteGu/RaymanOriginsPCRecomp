@@ -84,6 +84,31 @@ void dxb_after_present(void *dev, void *chain) {   /* chain: an additional swap 
                 "worst frame %.1f ms, p99 %.1f ms, late %u | dxvk, copies/frame: buffers %llu KB, textures in %llu KB out %llu KB\n",
                 nf * 1000.0 / el, (g_dev.draws - d0) / nf, cpu / nf, worst, ft_p99(fts, nft), ft_late(fts, nft), (unsigned long long)(copied_buf / nf >> 10),
                 (unsigned long long)(copied_tex_in / nf >> 10), (unsigned long long)(copied_tex_out / nf >> 10));
+#ifdef __ANDROID__
+        {   /* fps_log.txt in the app's folder (the last session's kept as fps_log_prev.txt; from the RE0 port): a
+             * player's own sessions, read afterwards, since logcat drops them within hours when another app is busy */
+            static FILE *flog;
+            static int flog_tried;
+            static long flog_lines;
+            if (!flog_tried) {
+                extern char g_data_dir[1024];
+                char p[1100], q[1100];
+                flog_tried = 1;
+                snprintf(p, sizeof p, "%s/fps_log.txt", g_data_dir);
+                snprintf(q, sizeof q, "%s/fps_log_prev.txt", g_data_dir);
+                rename(p, q);
+                flog = fopen(p, "w");
+                if (flog) setvbuf(flog, NULL, _IOLBF, 0);
+            }
+            if (flog && flog_lines++ < 20000) {              /* (about 11 hours at one line per 2 s) */
+                time_t now = time(NULL);
+                struct tm lt;
+                localtime_r(&now, &lt);
+                fprintf(flog, "%02d:%02d:%02d %.1f fps, worst %.1f ms, game cpu %.1f ms/f, %u draws/f\n", lt.tm_hour,
+                        lt.tm_min, lt.tm_sec, nf * 1000.0 / el, worst, cpu / nf, (g_dev.draws - d0) / nf);
+            }
+        }
+#endif
         if (usf_stalls > 0) {
             extern uint64_t usf_mem_bytes[3], usf_mem_calls[3];
             fprintf(stderr, "usf: discards/frame %.1f, of big buffers %.1f; game memcpy %.0f KB in %.0f calls, memmove %.0f KB "

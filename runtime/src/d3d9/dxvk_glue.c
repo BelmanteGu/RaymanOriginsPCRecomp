@@ -36,5 +36,3 @@ uint32_t usf_ms(void) {
     return (uint32_t)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
 }
 
-void usf_perf_frame(void);
-void usf_perf_frame(void) {}

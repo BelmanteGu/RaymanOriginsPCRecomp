@@ -52,6 +52,14 @@ static int ovl_set;                                          /* an overlay is ha
  * on a Galaxy Tab S6 Lite the EASU pass was 85% of the GPU's shader work, 47 fps with it at 540 lines, 60 without) */
 void dxb_overlay_init(void *lib);
 void dxb_overlay_init(void *lib) {
+    {   /* the driver's compiled pipelines kept on disk (tools/android/dxvk_mobile_pipecache.patch, from the UMVC3 port):
+         * without them DXVK's state cache had the driver compile every pipeline again at each start (UMVC3 on a
+         * Galaxy A32: 75% of the CPU in the first fights). Read when the device is made, after this. */
+        extern char g_data_dir[1024];
+        static char vkp[1100];
+        snprintf(vkp, sizeof vkp, "%s/rayman.vkpipelines", g_data_dir);
+        setenv("DXVK_VK_PIPELINE_CACHE", vkp, 0);
+    }
     ovl_fn = (void (*)(void *, const int32_t *, uint32_t))dlsym(lib, "DXVK_AndroidOverlay");
     if (!ovl_fn) return;
     int port_setting(const char *key, int def);
