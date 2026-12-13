@@ -211,6 +211,8 @@ uint32_t x_XInputGetState(CPU *c, uint32_t a) {
     if (idx > 3) return 1167;
     NetPad p;
     if (net_active() ? !net_pad(idx, &p) : !read_pad(idx, &p)) return 1167;   /* ERROR_DEVICE_NOT_CONNECTED */
+    int net_menu_open(void);
+    if (net_menu_open() && !net_active()) memset(&p, 0, sizeof p);   /* the online menu is open: not for the game */
     W32(st, net_active() ? g_dev.frames : ++packet);   /* online: the same on every PC */
     W16(st + 4, p.buttons); W8(st + 6, p.lt); W8(st + 7, p.rt);
     W16(st + 8, (uint16_t)p.lx); W16(st + 10, (uint16_t)p.ly); W16(st + 12, (uint16_t)p.rx); W16(st + 14, (uint16_t)p.ry);

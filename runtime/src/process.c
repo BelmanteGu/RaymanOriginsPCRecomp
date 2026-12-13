@@ -424,6 +424,7 @@ static void catch_faults(void) {
 
 int main(int argc, char **argv) {
     catch_faults();
+    { void net_menu_set_argv(char **v); net_menu_set_argv(argv); }   /* the online menu starts the game again (netplay_menu.c) */
 #ifdef __ANDROID__
     android_log();
 #endif

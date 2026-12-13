@@ -414,6 +414,13 @@ static void text(const char *s, float cx, float cy, float px, uint32_t rgb, floa
 static void text_left(const char *s, float x, float cy, float px, uint32_t rgb) {
     text(s, x + (float)strlen(s) * 6 * px / 2, cy, px, rgb, 1.0f);
 }
+/* the same shapes and font for the online menu (netplay_menu.c), drawn into this layer */
+void ui_rect(float x0, float y0, float x1, float y1, uint32_t rgb, float a);
+void ui_rect(float x0, float y0, float x1, float y1, uint32_t rgb, float a) { rect(x0, y0, x1, y1, rgb, a); }
+void ui_text(const char *s, float cx, float cy, float px, uint32_t rgb, float a);
+void ui_text(const char *s, float cx, float cy, float px, uint32_t rgb, float a) { text(s, cx, cy, px, rgb, a); }
+void ui_text_left(const char *s, float x, float cy, float px, uint32_t rgb);
+void ui_text_left(const char *s, float x, float cy, float px, uint32_t rgb) { text_left(s, x, cy, px, rgb); }
 /* the panel: the game's pause board (dark red, a darker rim) */
 static void draw_menu(int w, int h) {
     const uint32_t RED = 0x780000u, RIM = 0x3A0000u, ORANGE = 0xF89018u, WHITE = 0xF8F8F8u, FIELD = 0x5A0000u;
@@ -523,8 +530,15 @@ void touch_redraw(void) { pthread_mutex_lock(&lk); dirty = 1; nprev = -1; pthrea
 const uint8_t *touch_picture(int w, int h, int *changed);
 const uint8_t *touch_picture(int w, int h, int *changed) {
     *changed = 0;
-    if (!active) return NULL;
+    int net_menu_visible(void);
+    unsigned net_menu_version(void);
+    void net_menu_draw(int w, int h);
+    static unsigned net_seen;
+    int s_net = net_menu_visible();                   /* the online menu (netplay_menu.c): the layer is on for it too */
+    if (!active && !s_net && !net_seen) return NULL;
     pthread_mutex_lock(&lk);
+    if (net_menu_version() != net_seen) { net_seen = net_menu_version(); dirty = 1; }
+    if (!s_net && !active) net_seen = 0;              /* closed: one last (empty) picture, then nothing */
     if (w != pw || h != ph) { free(pix); pix = calloc((size_t)w * h, 4); pw = w; ph = h; dirty = 1; nprev = -1; }
     static uint32_t frames, t_last;
     uint32_t now = SDL_GetTicks();
@@ -552,6 +566,7 @@ const uint8_t *touch_picture(int w, int h, int *changed) {
     if (s_edit && set.stick) add(it, &n, ART_STICK_BASE, bx[NB] * w, by[NB] * h, STICK_R * s * h, 1.0f, 0);
     for (int i = 0; i < NB; i++) {
         Button *b = &buttons[i];
+        if (!active) break;                                       /* (only the online menu, on a PC without touch) */
         if ((!set.on || s_hidden) && !always_shown(b) && !s_edit) continue;
         if (s_menu && b->bit != B_MENU) continue;
         float cx = bx[i] * (float)w, cy = by[i] * (float)h, r = b->r * (always_shown(b) ? 1.0f : s) * (float)h;
@@ -560,11 +575,11 @@ const uint8_t *touch_picture(int w, int h, int *changed) {
     }
     int stick_held = 0;
     for (int k = 0; k < 10; k++) if (s_f[k].id && s_f[k].role == 1) stick_held = 1;
-    if (set.on && set.stick && !s_hidden && !s_menu && !s_edit && !stick_held) {   /* the fixed stick, at rest */
+    if (active && set.on && set.stick && !s_hidden && !s_menu && !s_edit && !stick_held) {   /* the fixed stick, at rest */
         add(it, &n, ART_STICK_BASE, bx[NB] * w, by[NB] * h, STICK_R * s * h, alpha, 0);
         add(it, &n, ART_STICK_KNOB, bx[NB] * w, by[NB] * h, STICK_R * s * h * 0.42f, alpha, 0);
     }
-    for (int k = 0; k < 10 && set.on && !s_menu && !s_edit; k++)        /* the stick under the thumb */
+    for (int k = 0; k < 10 && active && set.on && !s_menu && !s_edit; k++)        /* the stick under the thumb */
         if (s_f[k].id && s_f[k].role == 1) {
             float r = 0.13f * s * (float)h;
             add(it, &n, ART_STICK_BASE, s_f[k].x0 * (float)w, s_f[k].y0 * (float)h, r, alpha, 0);
@@ -572,7 +587,7 @@ const uint8_t *touch_picture(int w, int h, int *changed) {
         }
     int dxb_enabled(void);
     int fps_on = set.showfps && !dxb_enabled();            /* (with DXVK its own counter shows: dxvk_bridge.c) */
-    int full = s_menu || s_edit || fps_on || prev_full || nprev != n || touch_gpu_sprites;
+    int full = s_menu || s_edit || fps_on || prev_full || nprev != n || touch_gpu_sprites || s_net || !active;
 
     int l = 0, t = 0, r = w, b = h;
     if (!full) {                                              /* only the drawings that moved or changed */
@@ -619,6 +634,7 @@ const uint8_t *touch_picture(int w, int h, int *changed) {
         else blit(&it[i], l, t, r, b);
     }
     if (fps_on) text(s_fps, w * 0.035f, h * 0.955f, fmaxf(2.0f, (float)h / 280.0f), 0xF8F8F8u, 0.9f);
+    if (s_net) net_menu_draw(w, h);
     dr_l = l; dr_t = t; dr_r = r; dr_b = b;
     *changed = 1;
     return pix;

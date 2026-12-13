@@ -101,12 +101,21 @@ uint32_t u32_CreateWindowExW(CPU *c, uint32_t a) {
     sdl_init();
     char full[300];
     snprintf(full, sizeof full, "%s (native)", title[0] ? title : "Rayman Origins");
+    {   /* online: which player this window is */
+        int net_active(void), net_local_slot(void);
+        if (net_active()) snprintf(full + strlen(full), sizeof full - strlen(full), " - player %d%s", net_local_slot() + 1,
+                                   net_local_slot() ? "" : " (host)");
+    }
 #ifdef __ANDROID__
     g_window = SDL_CreateWindow(full, g_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN);   /* immersive */
 #else
     g_window = SDL_CreateWindow(full, g_w, g_h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
 #endif
     if (!g_window) hle_fatal("SDL_CreateWindow: %s", SDL_GetError());
+    {   /* USF_WINPOS=x,y: where the window goes (two games side by side; not on Wayland, which places windows itself) */
+        int wx, wy;
+        if (getenv("USF_WINPOS") && sscanf(getenv("USF_WINPOS"), "%d,%d", &wx, &wy) == 2) SDL_SetWindowPosition(g_window, wx, wy);
+    }
     fprintf(stderr, "usf: CreateWindowExW class '%s' title '%s' %dx%d style %08x wndproc %08x\n", cls, title, g_w, g_h,
             g_style, g_wndproc);
     if (g_wndproc) {
@@ -234,8 +243,28 @@ static void pump(void) {
             g_w = e.window.data1; g_h = e.window.data2;
             post(HWND_MAIN, 0x0005u, 0, (uint32_t)(g_w | g_h << 16));
             break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: {                       /* the online menu (netplay_menu.c) takes clicks */
+            int net_menu_open(void); void net_menu_click(float x, float y);
+            int ww = 1, wh = 1;
+            if (g_window) SDL_GetWindowSize(g_window, &ww, &wh);
+            if (net_menu_open() && e.button.button == SDL_BUTTON_LEFT) net_menu_click(e.button.x / ww, e.button.y / wh);
+            break;
+        }
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
+            int net_menu_open(void); void net_menu_toggle(void); void net_menu_char(int ch);
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F2 && !e.key.repeat) { net_menu_toggle(); break; }
+            if (net_menu_open()) {                               /* the menu has the keyboard: typing, not the game */
+                if (e.type == SDL_EVENT_KEY_DOWN) {
+                    SDL_Keycode k = e.key.key;
+                    if (k == SDLK_BACKSPACE) net_menu_char('\b');
+                    else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) net_menu_char('1' + (int)(k - SDLK_KP_1));
+                    else if (k == SDLK_KP_0) net_menu_char('0');
+                    else if (k == SDLK_KP_PERIOD) net_menu_char('.');
+                    else if (k < 128) net_menu_char((int)k);
+                }
+                break;
+            }
             uint32_t vk = vk_of(e.key.key);
             if (!vk || net_active()) break;                    /* online: the keyboard is this player's pad only */
             int down = e.type == SDL_EVENT_KEY_DOWN;

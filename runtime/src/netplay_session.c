@@ -68,6 +68,17 @@ static Buf rx[MAXP];
 int net_active(void) { return net_on; }
 int net_local_slot(void) { return me; }
 int net_players(void) { return net_on ? nplayers : 0; }
+static char names[MAXP][24];
+const char *net_name(int slot) { return slot >= 0 && slot < MAXP && names[slot][0] ? names[slot] : "?"; }
+static void read_names(void) {                  /* USF_NET_NAMES "A,B,C" (the lobby's, netplay_menu.c) */
+    const char *e = getenv("USF_NET_NAMES");
+    for (int s = 0; s < MAXP; s++) snprintf(names[s], sizeof names[s], "P%d", s + 1);
+    for (int s = 0; e && *e && s < MAXP; s++) {
+        size_t n = strcspn(e, ",");
+        if (n && n < sizeof names[s]) { memcpy(names[s], e, n); names[s][n] = 0; }
+        e += n + (e[n] == ',');
+    }
+}
 
 /* ---- sockets ---- */
 static int send_all(int fd, const void *p, size_t n) {
@@ -183,10 +194,10 @@ static int host_setup(int port) {
         return -1;
     }
     const char *fps = getenv("RAYMAN_FPS");
-    for (int s = 1; s < nplayers; s++) {
-        fprintf(stderr, "net: host, port %d: waiting for player %d of %d\n", port, s + 1, nplayers);
+    for (int joined = 1; joined < nplayers; joined++) {
+        fprintf(stderr, "net: host, port %d: waiting for player %d of %d\n", port, joined + 1, nplayers);
         int fd = accept(ls, NULL, NULL);
-        if (fd < 0) { s--; continue; }
+        if (fd < 0) { joined--; continue; }
         tune(fd);
         Hdr h;
         uint8_t *p = NULL;
@@ -194,9 +205,11 @@ static int host_setup(int port) {
         if (recv_msg(fd, &h, &p) || h.type != M_HELLO || h.len < sizeof hello ||
             (memcpy(&hello, p, sizeof hello), hello.magic != NET_MAGIC || hello.version != NET_VERSION)) {
             fprintf(stderr, "net: a connection that is not this game's netplay (or another version): refused\n");
-            free(p); close(fd); s--; continue;
+            free(p); close(fd); joined--; continue;
         }
         free(p);
+        int s = (int)hello.slot;                       /* the player number the lobby gave it, if free */
+        if (s < 1 || s >= nplayers || fds[s] >= 0) for (s = 1; s < nplayers && fds[s] >= 0; s++) {}
         Welcome w = {NET_MAGIC, NET_VERSION, (uint32_t)nplayers, (uint32_t)s, (uint32_t)delay, ""};
         snprintf(w.fps, sizeof w.fps, "%s", fps ? fps : "");
         send_msg(fd, M_WELCOME, 0, &w, sizeof w);
@@ -229,7 +242,7 @@ static int client_setup(const char *addr, int port) {
     }
     if (fd < 0) { fprintf(stderr, "net: no host at %s:%d\n", addr, port); return -1; }
     tune(fd);
-    Welcome hello = {NET_MAGIC, NET_VERSION, 0, 0, 0, ""};
+    Welcome hello = {NET_MAGIC, NET_VERSION, 0, getenv("USF_NET_SLOT") ? (uint32_t)atoi(getenv("USF_NET_SLOT")) : 0, 0, ""};
     send_msg(fd, M_HELLO, 0, &hello, sizeof hello);
     /* the session's own data folder: the host's saves, never the client's own */
     char dir[1100], save[1300];
@@ -290,6 +303,7 @@ void net_init(void) {
         fprintf(stderr, "net: USF_NET=%s not understood (host[:port] or join:<address>[:port])\n", e);
         return;
     }
+    read_names();
     for (int s = 0; s < nplayers; s++) have[s] = (uint32_t)delay;   /* frames 0..delay-1: nobody presses anything */
     for (int s = 0; s < MAXP; s++) if (fds[s] >= 0) fcntl(fds[s], F_SETFL, fcntl(fds[s], F_GETFL) | O_NONBLOCK);
     net_on = 1;
@@ -303,6 +317,9 @@ static void end_session(const char *why) {
     for (int s = 0; s < MAXP; s++) if (fds[s] >= 0) { send_msg(fds[s], M_BYE, 0, NULL, 0); close(fds[s]); fds[s] = -1; }
     net_on = 0;
 }
+
+void net_leave(void);
+void net_leave(void) { end_session("left from the menu"); }
 
 static void got_input(int slot, const InputMsg *m) {
     if (slot < 0 || slot >= nplayers || slot == me) return;
@@ -401,6 +418,8 @@ void net_frame(void) {
     if (f == 1) fixups();
     NetPad local;
     usf_local_pad(&local);
+    int net_menu_open(void);
+    if (net_menu_open()) memset(&local, 0, sizeof local);       /* the menu is open: this player stands still */
     InputMsg m = {have[me], local};                             /* = F + delay - 1 + 1: this frame's own input slot */
     pads[me][m.frame % RING] = local;
     have[me] = m.frame + 1;

@@ -70,6 +70,7 @@ void net_after_present(void) {
         }
     }
     net_frame();                                         /* the session's lockstep (netplay_session.c) */
+    { void net_menu_tick(void); net_menu_tick(); }       /* the online menu: rooms, input (netplay_menu.c) */
     static int stop = -1;
     if (stop < 0) stop = getenv("USF_STOPFRAME") ? atoi(getenv("USF_STOPFRAME")) : 0;
     if (stop && g_dev.frames >= (uint32_t)stop) {
