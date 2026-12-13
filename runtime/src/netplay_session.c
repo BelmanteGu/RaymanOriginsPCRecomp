@@ -16,6 +16,10 @@
  *    random numbers, timers): a difference is logged as a possible desync.
  *  - A player that leaves (or 15 s with nothing) ends the session: each game goes on alone with its local pad.
  * What it does not do (yet): join after the start, repair a desync, NAT traversal (internet: open/forward the port).
+ * Known: a level's loading (threads) can end one frame apart on two PCs (lists at 0xA8AB1C / 0xA8AB2C, written by
+ * 0x7F2400..0x7F3050); in the tests the camera then starts a little apart and converges, the players stay the same.
+ * The fix is a loading barrier (every game sees the load finished at the same frame).
+ * USF_NETDUMP=<prefix> (+ USF_NETDUMP_FROM=<frame>): .data at each hash, 600 frames from there (debug).
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -63,6 +67,7 @@ static Buf rx[MAXP];
 
 int net_active(void) { return net_on; }
 int net_local_slot(void) { return me; }
+int net_players(void) { return net_on ? nplayers : 0; }
 
 /* ---- sockets ---- */
 static int send_all(int fd, const void *p, size_t n) {
@@ -381,10 +386,19 @@ static uint64_t sync_hash(void) {
     return h;
 }
 
+/* What the game would otherwise take from whichever thread comes first, set the same on every PC */
+static void fixups(void) {
+    /* f_00878140, "seconds since the start": its first call (from any thread, at a frame that depends on the
+     * threads' timing) keeps the clock in 0xAFC008 and sets bit 0 of 0xAFC00C. Start = the virtual clock's 0. */
+    W32(0xAFC008u, 0);
+    W32(0xAFC00Cu, R32(0xAFC00Cu) | 1u);
+}
+
 /* at each Present: g_dev.frames has just become F */
 void net_frame(void) {
     if (!net_on) return;
     uint32_t f = g_dev.frames;
+    if (f == 1) fixups();
     NetPad local;
     usf_local_pad(&local);
     InputMsg m = {have[me], local};                             /* = F + delay - 1 + 1: this frame's own input slot */
@@ -393,6 +407,12 @@ void net_frame(void) {
     broadcast(M_INPUT, &m, sizeof m);
     if (f % 60u == 0) {
         HashMsg hm = {f, 0, sync_hash()};
+        if (getenv("USF_NETDUMP") && f >= (uint32_t)atoi(getenv("USF_NETDUMP_FROM") ? getenv("USF_NETDUMP_FROM") : "0") && f <= 600 + (uint32_t)atoi(getenv("USF_NETDUMP_FROM") ? getenv("USF_NETDUMP_FROM") : "0")) {   /* debug: the .data the hash was taken from */
+            char dn[1200];
+            snprintf(dn, sizeof dn, "%s.p%d.%u", getenv("USF_NETDUMP"), me, f);
+            FILE *d = fopen(dn, "wb");
+            if (d) { fwrite(HOST(0xA83000u), 1, 0xB02000u - 0xA83000u, d); fclose(d); }
+        }
         int k = (int)(f / 60u % 64u);
         hashes[me][k] = hm.hash;
         hash_frame[me][k] = f;
@@ -424,6 +444,8 @@ void net_frame(void) {
 /* the pad of player `slot` for the frame the game is in; 0 = that player is not in the session */
 int net_pad(uint32_t slot, NetPad *o) {
     if (!net_on || slot >= (uint32_t)nplayers) return 0;
+    static int seen;
+    if (!(seen & 1 << slot)) { seen |= 1 << slot; fprintf(stderr, "net: the game reads player %u's pad (frame %u)\n", slot + 1, g_dev.frames); }
     uint32_t f = g_dev.frames;
     if (f < have[slot]) *o = pads[slot][f % RING];
     else memset(o, 0, sizeof *o);

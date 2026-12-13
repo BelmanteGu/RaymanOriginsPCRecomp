@@ -213,8 +213,14 @@ static const uint8_t PAD_GUID[16] = {'U', 'S', 'F', 'P', 'A', 'D', 0, 0, 0, 0, 0
 static const uint8_t GUID_SysKeyboard[16] = {0x61, 0x2B, 0x1D, 0x6F, 0xA0, 0xD5, 0xCF, 0x11, 0xBF, 0xC7, 0x44, 0x45,
                                              0x53, 0x54, 0x00, 0x00};
 
+int net_players(void);
 static uint32_t create_device(CPU *c, uint32_t a) {
     (void)c;
+    if (!memcmp(HOST(ARG(1)), PAD_GUID, 15) && HOST(ARG(1))[15] >= 2 && HOST(ARG(1))[15] <= 4 && net_players()) {
+        /* online: the other players' controllers (their input comes through XInput, from the session) */
+        W32(ARG(2), obj_new_n("IDirectInputDevice8 (online pad)", 32, vt_pad, na_kb, 16));
+        return 0;
+    }
     if (!memcmp(HOST(ARG(1)), PAD_GUID, 16)) {
         if (!pad_obj) pad_obj = obj_new_n("IDirectInputDevice8 (pad)", 32, getenv("USF_PADLOG") ? vt_pad_tr : vt_pad, na_kb, 16);
         W32(ARG(2), pad_obj);
@@ -234,10 +240,14 @@ static uint32_t create_device(CPU *c, uint32_t a) {
 /* EnumDevices(type, callback, ref, flags): one game controller (DI8DEVCLASS_GAMECTRL 4), the keyboard (3) */
 static uint32_t enum_devices(CPU *c, uint32_t a) {
     uint32_t type = ARG(1), cb = ARG(2), ref = ARG(3);
-    if ((type == 0 || type == 4 || type == 0x15) && !getenv("USF_NO_DIPAD")) {
+    /* online: one controller per player of the session, so the game reads every XInput pad (it makes one XInput
+     * player per controller it finds) */
+    int npads = net_players() ? net_players() : 1;
+    for (int pi = 0; pi < npads && (type == 0 || type == 4 || type == 0x15) && !getenv("USF_NO_DIPAD"); pi++) {
         uint32_t inst = gcalloc(0x44C);                           /* DIDEVICEINSTANCEW */
         W32(inst, 0x44C);
         memcpy(HOST(inst + 4), PAD_GUID, 16);
+        W8(inst + 4 + 15, (uint8_t)(pi + 1));                      /* guidInstance: one per controller */
         static const uint8_t X360[16] = {0x5E, 0x04, 0x8E, 0x02, 0, 0, 0, 0, 0, 0, 'P', 'I', 'D', 'V', 'I', 'D'};
         memcpy(HOST(inst + 20), X360, 16);     /* guidProduct: the Xbox 360 pad WMI reports, so the game reads it as XInput */
         W32(inst + 36, 0x0215);
