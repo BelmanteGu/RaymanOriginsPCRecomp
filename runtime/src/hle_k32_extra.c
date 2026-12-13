@@ -36,8 +36,8 @@ uint32_t k32_GlobalMemoryStatus(CPU *c, uint32_t a) {
 }
 uint32_t port_langid(void);                                     /* hle_k32_misc.c: the launcher's language */
 uint32_t k32_GetUserDefaultUILanguage(CPU *c, uint32_t a) { (void)c; (void)a; return port_langid(); }
-void net_vsleep(uint32_t ms);
-uint32_t k32_SleepEx(CPU *c, uint32_t a) { (void)c; net_vsleep(ARG(0)); usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
+int net_vsleep(uint32_t ms);
+uint32_t k32_SleepEx(CPU *c, uint32_t a) { (void)c; if (net_vsleep(ARG(0))) return 0; usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
 uint32_t k32_FlushConsoleInputBuffer(CPU *c, uint32_t a) { (void)c; (void)a; return 1; }
 uint32_t k32_TerminateThread(CPU *c, uint32_t a) {
     (void)c;

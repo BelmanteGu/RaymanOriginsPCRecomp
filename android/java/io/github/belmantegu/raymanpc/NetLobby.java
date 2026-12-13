@@ -185,8 +185,8 @@ final class NetLobby {
             }
             try { Thread.sleep(250); } catch (InterruptedException ignored) {}
             close();
-            /* input delay 4 frames (67 ms): room for a phone's Wi-Fi hiccups without stopping the game */
-            listener.go(new String[] {"USF_NET=host:" + PORT, "USF_NET_PLAYERS=" + r.size(), "USF_NET_NAMES=" + names, "USF_NET_DELAY=4"});
+            /* the input delay: the native side measures the round trip (at least 3 frames: a phone's Wi-Fi hiccups) */
+            listener.go(new String[] {"USF_NET=host:" + PORT, "USF_NET_PLAYERS=" + r.size(), "USF_NET_NAMES=" + names, "USF_NET_DELAY_MIN=3"});
         }, "lobby-start").start();
     }
 

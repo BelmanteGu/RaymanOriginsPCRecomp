@@ -244,7 +244,30 @@ static int host_setup(int port) {
     setsockopt(udp, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);
     setsockopt(udp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     if (udp >= 0 && bind(udp, (struct sockaddr *)&a, sizeof a)) { fprintf(stderr, "net: UDP port %d: %s\n", port, strerror(errno)); close(udp); udp = -1; }
-    for (int s = 1; s < nplayers; s++) send_msg(fds[s], M_START, 0, NULL, 0);
+    /* the input delay: enough for the worst round trip measured to anyone (8 pings each, over this connection),
+     * so the others' inputs come in time and the game never waits; USF_NET_DELAY fixes it, USF_NET_DELAY_MIN is
+     * the least (a phone's Wi-Fi: 3) */
+    if (!getenv("USF_NET_DELAY")) {
+        double worst = 0;
+        for (int s = 1; s < nplayers; s++)
+            for (int i = 0; i < 8; i++) {
+                PingMsg pm = {now_us(), 0, 0};
+                if (send_msg(fds[s], M_PING, 0, &pm, sizeof pm)) break;
+                Hdr h; uint8_t *p = NULL;
+                if (recv_msg(fds[s], &h, &p) || h.type != M_PONG) { free(p); break; }
+                double r = (double)(now_us() - pm.us) / 1000.0;
+                if (r > worst) worst = r;
+                free(p);
+            }
+        int lo = getenv("USF_NET_DELAY_MIN") ? atoi(getenv("USF_NET_DELAY_MIN")) : 2;
+        delay = (int)(worst / (1000.0 / 60.0)) + 2;                /* (delay - 1) frames >= the round trip */
+        if (delay < lo) delay = lo;
+        if (delay < 2) delay = 2;
+        if (delay > 10) delay = 10;
+        fprintf(stderr, "net: worst round trip %.1f ms: input delay %d frames\n", worst, delay);
+    }
+    uint32_t d = (uint32_t)delay;
+    for (int s = 1; s < nplayers; s++) send_msg(fds[s], M_START, 0, &d, sizeof d);
     session_env(fps);
     return 0;
 }
@@ -293,7 +316,8 @@ static int client_setup(const char *addr, int port) {
             FILE *f = fopen(path, "wb");
             if (f) { fwrite(p + 4 + nl, 1, h.len - 4 - nl, f); fclose(f); }
             fprintf(stderr, "net: got %s (%u bytes)\n", rel, h.len - 4 - nl);
-        } else if (h.type == M_START) { free(p); break; }
+        } else if (h.type == M_PING) send_msg(fd, M_PONG, 0, p, h.len);   /* the host measures the round trip */
+        else if (h.type == M_START) { if (h.len >= 4) memcpy(&w.delay, p, 4); free(p); break; }
         free(p);
     }
     if (w.magic != NET_MAGIC || w.slot < 1 || w.slot >= MAXP || w.players > MAXP) { close(fd); return -1; }

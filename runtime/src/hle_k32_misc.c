@@ -364,8 +364,8 @@ uint32_t k32_CompareFileTime(CPU *c, uint32_t a) {
     return x < y ? 0xFFFFFFFFu : x > y;
 }
 uint32_t k32_GetTimeZoneInformation(CPU *c, uint32_t a) { (void)c; memset(HOST(ARG(0)), 0, 172); return 0; }
-void net_vsleep(uint32_t ms);
-uint32_t k32_Sleep(CPU *c, uint32_t a) { (void)c; net_vsleep(ARG(0)); usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
+int net_vsleep(uint32_t ms);
+uint32_t k32_Sleep(CPU *c, uint32_t a) { (void)c; if (net_vsleep(ARG(0))) return 0; usleep(ARG(0) ? ARG(0) * 1000u : 0); if (!ARG(0)) sched_yield(); return 0; }
 
 /* ---- COM and the device APIs not answered yet: fail cleanly so the game takes its "not available" path ---- */
 uint32_t x_CoInitializeEx(CPU *c, uint32_t a) { (void)c; (void)a; return 0; }

@@ -27,26 +27,34 @@
 #define NPAGES ((DATA_HI - DATA_LO) / 4096u)
 
 /* ---- the virtual clock ----
- * Per thread: the frame's start (frame * 1/60 s) + what this thread spent in it: 1 us per clock read and the length
- * of each Sleep (so "sleep until X ms have passed" loops end). Never goes back for a thread. */
+ * Per thread, a time that only goes forward: 1 us per clock read, each Sleep's length, and never behind the current
+ * frame's start (frame * 1/60 s). The game thread (the one that presents) does not really sleep while its time is
+ * at most a frame ahead: that is the engine's own frame limiter waiting for its next frame (with real sleeps it was
+ * ~16 ms more on every frame: 22 fps instead of 60); the port's pacer (game_pace) keeps the real rate. Longer waits
+ * (for another thread) really sleep. */
+#define VPERIOD (10000000ull / 60ull)                /* 100 ns units */
 static int vclock = -1;
-static __thread uint64_t voff, vlast;          /* 100 ns units */
-static __thread uint32_t vframe = 0xFFFFFFFFu;
+static __thread uint64_t vt;
+static __thread int game_thread;
 
 int net_vclock(void) {
     if (vclock < 0) vclock = getenv("USF_VCLOCK") != NULL;
     return vclock;
 }
-static uint64_t vnow(void) {
-    uint32_t f = g_dev.frames;
-    if (f != vframe) { vframe = f; voff = 0; }
-    uint64_t t = (uint64_t)f * 10000000ull / 60ull + voff;
-    if (t <= vlast) t = vlast + 1;
-    return vlast = t;
+static uint64_t vbase(void) {
+    uint64_t f0 = (uint64_t)g_dev.frames * VPERIOD;
+    if (vt < f0) vt = f0;
+    return vt;
 }
-uint64_t net_vtime100ns(void) { voff += 10; return vnow(); }   /* a clock read: + 1 us */
-void net_vsleep(uint32_t ms);
-void net_vsleep(uint32_t ms) { if (net_vclock()) voff += (uint64_t)(ms ? ms : 0) * 10000ull + 10; }
+uint64_t net_vtime100ns(void) { vbase(); return vt += 10; }   /* a clock read: + 1 us */
+/* Sleep: returns 1 = skip the real sleep */
+int net_vsleep(uint32_t ms);
+int net_vsleep(uint32_t ms) {
+    if (!net_vclock()) return 0;
+    vbase();
+    vt += (uint64_t)ms * 10000ull + 10;
+    return game_thread && vt <= ((uint64_t)g_dev.frames + 2) * VPERIOD;
+}
 
 /* ---- the per-frame state hash ---- */
 static uint64_t fnv(const uint8_t *p, size_t n, uint64_t h) {
@@ -56,6 +64,7 @@ static uint64_t fnv(const uint8_t *p, size_t n, uint64_t h) {
 
 void net_after_present(void);
 void net_after_present(void) {
+    game_thread = 1;                                     /* (net_vsleep) */
     static int on = -1;
     static FILE *f, *fp;
     if (on < 0) {
